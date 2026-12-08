@@ -1,0 +1,169 @@
+package tool.door.trip
+
+import tool.door.api.LatLon
+import tool.door.geo.Geo
+import tool.door.map.MapScene
+import tool.door.map.MapTarget
+import tool.door.map.Marker
+import tool.door.map.MarkerKind
+import tool.door.map.RouteLine
+import tool.door.map.RouteStyle
+
+/**
+ * The trip as a live map, the way a sat-nav shows it: the part already done faded, the way ahead
+ * bold, you (or your train, underground) and the stops where you get on and off. Pure, so it can be
+ * tested without a screen.
+ */
+object TripScene {
+    /** How close each part of the trip starts out: streets on foot, a few stations on a train. */
+    fun zoomFor(phase: Phase): Double = when (phase) {
+        Phase.WALK -> 17.0
+        Phase.WAIT -> 16.5
+        Phase.RIDE -> 15.0
+        Phase.ARRIVED -> 17.0
+    }
+
+    /** The line a leg follows on the map. */
+    fun lineOf(engine: Engine, index: Int): List<LatLon> {
+        val leg = engine.itinerary.legs[index]
+        return if (leg.isTransit) {
+            leg.path.takeIf { it.size >= 2 } ?: leg.callingAt.map { it.pos }
+        } else {
+            engine.route(index).path
+        }
+    }
+
+    /**
+     * [lastBearing] keeps the map steady when there is nothing to tell the direction by. With
+     * [northUp] the map never turns.
+     */
+    fun build(s: TripState, engine: Engine, northUp: Boolean, lastBearing: Double): MapScene {
+        val legs = s.itinerary.legs
+        val i = s.progress.legIndex
+        val phase = engine.phase(s.progress, s.now)
+        val gps = engine.usable(s.fix, s.now)
+        val routes = ArrayList<RouteLine>()
+        val markers = ArrayList<Marker>()
+
+        for (k in legs.indices) {
+            if (k == i) continue
+            val style = when {
+                k < i -> RouteStyle.DONE
+                legs[k].isTransit -> RouteStyle.RIDE_AHEAD
+                else -> RouteStyle.WALK_AHEAD
+            }
+            routes += RouteLine(lineOf(engine, k), style)
+        }
+        for ((k, leg) in legs.withIndex()) {
+            if (!leg.isTransit || k < i) continue
+            markers += Marker(leg.from.pos, MarkerKind.STOP)
+            leg.stops.forEach { markers += Marker(it.pos, MarkerKind.STOP) }
+            markers += Marker(leg.to.pos, MarkerKind.STOP)
+        }
+        markers += Marker(legs.lastOrNull()?.to?.pos ?: s.destination.pos, MarkerKind.DESTINATION)
+
+        var center: LatLon
+        var bearing: Double?
+        // On foot you sit low on the screen, so more of the way ahead shows.
+        var anchorY = 0.7f
+        var you: Marker?
+
+        when (phase) {
+            Phase.WALK -> {
+                val route = engine.route(i)
+                val along = Views.walk(engine, s.progress, s.now, s.fix, s.destination.name)?.along ?: 0.0
+                routes += RouteLine(Geo.slice(route.path, route.cumulative, 0.0, along), RouteStyle.DONE)
+                routes += RouteLine(Geo.slice(route.path, route.cumulative, along, route.length), RouteStyle.WALK_AHEAD)
+                val onRoute = route.pointAt(along)
+                if (gps != null && s.progress.onRoute) {
+                    // On the route: sit on it and look along it, so GPS wobble doesn't shake the map.
+                    center = onRoute
+                    bearing = route.bearingAt(along)
+                    you = Marker(onRoute, MarkerKind.YOU, heading = bearing, accuracy = gps.accuracy)
+                } else if (gps != null) {
+                    // Off it: show where you really are, turned toward the way back.
+                    center = gps.pos
+                    val ahead = route.pointAt((along + 30.0).coerceAtMost(route.length))
+                    bearing = if (Geo.distance(gps.pos, ahead) > 5.0) Geo.bearing(gps.pos, ahead) else route.bearingAt(along)
+                    you = Marker(gps.pos, MarkerKind.YOU, heading = bearing, accuracy = gps.accuracy)
+                } else {
+                    // No GPS: where you should be by now, drawn hollow.
+                    center = onRoute
+                    bearing = route.bearingAt(along)
+                    you = Marker(onRoute, MarkerKind.YOU_ESTIMATED, heading = bearing)
+                }
+            }
+            Phase.WAIT -> {
+                val leg = legs[i]
+                val line = lineOf(engine, i)
+                routes += RouteLine(line, RouteStyle.RIDE_AHEAD)
+                val near = gps?.takeIf { Geo.distance(it.pos, leg.from.pos) < 300.0 }
+                center = near?.pos ?: leg.from.pos
+                // Turned the way the train will go.
+                bearing = Geo.bearingAt(line, Geo.cumulative(line), 0.0, lookAhead = 150.0)
+                you = if (near != null) {
+                    Marker(near.pos, MarkerKind.YOU, accuracy = near.accuracy)
+                } else {
+                    Marker(leg.from.pos, MarkerKind.YOU_ESTIMATED)
+                }
+                anchorY = 0.55f
+            }
+            Phase.RIDE -> {
+                val leg = legs[i]
+                val v = Views.vehicle(leg, s.now)
+                if (v != null) {
+                    val end = v.cumulative.last()
+                    routes += RouteLine(Geo.slice(v.line, v.cumulative, 0.0, v.along), RouteStyle.DONE)
+                    routes += RouteLine(Geo.slice(v.line, v.cumulative, v.along, end), RouteStyle.RIDE_AHEAD)
+                    bearing = Geo.bearingAt(v.line, v.cumulative, v.along, lookAhead = 200.0)
+                    // Above ground, GPS beats the timetable; underground there is only the timetable.
+                    val near = gps?.takeIf { Geo.distance(it.pos, v.pos) < 400.0 }
+                    center = near?.pos ?: v.pos
+                    you = if (near != null) {
+                        Marker(near.pos, MarkerKind.YOU, heading = bearing, accuracy = near.accuracy)
+                    } else {
+                        Marker(v.pos, MarkerKind.VEHICLE)
+                    }
+                } else {
+                    routes += RouteLine(lineOf(engine, i), RouteStyle.RIDE_AHEAD)
+                    center = leg.from.pos
+                    bearing = null
+                    you = null
+                }
+                anchorY = 0.55f
+            }
+            Phase.ARRIVED -> {
+                center = legs.lastOrNull()?.to?.pos ?: s.destination.pos
+                bearing = null
+                you = gps?.let { Marker(it.pos, MarkerKind.YOU, accuracy = it.accuracy) }
+                anchorY = 0.5f
+            }
+        }
+        you?.let { markers += it }
+        val turned = if (northUp) 0.0 else bearing ?: lastBearing
+        return MapScene(MapTarget(center = center, bearing = turned, anchorY = anchorY), routes, markers)
+    }
+
+    /** Frames the whole trip, for the overview before starting. */
+    fun overview(engine: Engine): MapScene {
+        val legs = engine.itinerary.legs
+        val routes = ArrayList<RouteLine>()
+        val markers = ArrayList<Marker>()
+        val points = ArrayList<LatLon>()
+        for (k in legs.indices) {
+            val line = lineOf(engine, k)
+            points += line
+            routes += RouteLine(line, if (legs[k].isTransit) RouteStyle.RIDE_AHEAD else RouteStyle.WALK_AHEAD)
+            if (legs[k].isTransit) {
+                markers += Marker(legs[k].from.pos, MarkerKind.STOP)
+                markers += Marker(legs[k].to.pos, MarkerKind.STOP)
+            }
+        }
+        val start = legs.firstOrNull()?.from?.pos
+        val end = legs.lastOrNull()?.to?.pos
+        if (end != null) markers += Marker(end, MarkerKind.DESTINATION)
+        if (start != null) markers += Marker(start, MarkerKind.YOU_ESTIMATED)
+        val center = start ?: end ?: LatLon(0.0, 0.0)
+        return MapScene(MapTarget(center = center, fit = points.ifEmpty { null }), routes, markers)
+    }
+}

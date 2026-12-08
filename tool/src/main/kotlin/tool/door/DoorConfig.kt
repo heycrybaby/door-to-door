@@ -1,0 +1,66 @@
+package tool.door
+
+/** Every tunable number in one place. Distances are meters, times are seconds unless named otherwise. */
+object DoorConfig {
+    const val APP_NAME = "DoorToDoor"
+    const val VERSION = "0.2.0"
+
+    /**
+     * Where the people running Transitous and the OSM US map tiles can reach whoever runs this copy.
+     * Both services ask every app to say who it is.
+     */
+    const val CONTACT_URL = "https://github.com/heycrybaby/door-to-door"
+    const val USER_AGENT = "$APP_NAME/$VERSION (Light Phone III tool; +$CONTACT_URL)"
+
+    // Routes and live times: Transitous, a free community-run service (MOTIS 2 API).
+    const val TRANSITOUS_BASE = "https://api.transitous.org"
+    const val TRANSITOUS_CREDIT = "Routes and live times: Transitous · transitous.org/sources"
+
+    // Map: OpenStreetMap US vector tiles in the OpenMapTiles schema, zoom 0 to 14.
+    const val TILE_URL = "https://tiles.openstreetmap.us/vector/openmaptiles/{z}/{x}/{y}.mvt"
+    const val TILE_MAX_ZOOM = 14
+    const val MAP_CREDIT = "Tiles by OSM US · © OpenStreetMap · © OpenMapTiles"
+
+    // How often things refresh while the trip screen is on.
+    const val LIVE_POLL_SECONDS = 30L
+    const val LOCATION_POLL_MS = 2_000L
+    const val LOCATION_LEASE_RENEW_SECONDS = 25L
+    const val TICK_MS = 1_000L
+
+    // Walking guidance.
+    const val GOOD_ACCURACY = 50.0
+    const val FRESH_FIX_SECONDS = 30L
+    const val ARRIVE_STOP = 60.0
+    const val ARRIVE_DESTINATION = 30.0
+    const val OFF_ROUTE = 45.0
+    const val OFF_ROUTE_FIXES = 3
+    const val MISSED_DISTANCE = 150.0
+    const val MISSED_GRACE_SECONDS = 30L
+    const val TURN_CUE_DISTANCE = 30.0
+    const val DEFAULT_WALK_SPEED = 1.25
+
+    // The wake-up alert before your stop.
+    const val WAKE_LEAD_SECONDS = 90L
+    const val WAKE_MIN_AHEAD_SECONDS = 45L
+    const val WAKE_RESCHEDULE_SECONDS = 30L
+
+    // Transitous asks apps to go easy on route searches.
+    const val MIN_SECONDS_BETWEEN_AUTO_REROUTES = 90L
+    const val MAX_PLANS_PER_DAY = 60
+
+    /** After Transitous says "too many requests", ask nothing for this long. */
+    const val BUSY_PAUSE_SECONDS = 120L
+
+    // Google, on the rider's own key. Daily caps keep a month inside Google's free amounts:
+    // 10,000 route requests, 5,000 place searches and 100,000 map tiles.
+    const val GOOGLE_ROUTES_PER_DAY = 300
+    const val GOOGLE_SEARCHES_PER_DAY = 100
+    const val GOOGLE_TILES_PER_DAY = 3_000
+
+    /** Google has no live train feed here: re-ask about the next ride at most this often. */
+    const val GOOGLE_REFRESH_SECONDS = 90L
+
+    const val GOOGLE_CREDIT = "Routes and places: Google Maps"
+
+    const val RECENT_PLACES = 6
+}

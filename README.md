@@ -1,0 +1,213 @@
+# Door to Door — live transit directions for the Light Phone III
+
+Door to Door is a LightOS tool for the Light Phone III, built on Light's official SDK
+([lightphone/light-sdk](https://github.com/lightphone/light-sdk) v0.4.2). Pick where you're going and
+it takes you there: walking turn by turn on a live map that turns with you, the next train or bus
+with live times, a count of stops on board, and a buzz that wakes the screen just before your stop.
+It uses Light's own UI kit (LightText, LightTopBar, LightBottomBar, the 27-unit grid, the LightOS
+Directions icons), so it looks like the built-in tools.
+
+Routes, search and the map come from free community services (Transitous and OpenStreetMap) by
+default. A switch in Settings swaps all three for Google Maps on your own API key, so you can compare
+the two on the same trips.
+
+This repository is Light's SDK scaffold with the `tool/` module replaced by Door to Door. Light's
+original README is kept as `LIGHT_SDK_README.md`.
+
+## What it does
+
+| Screen | What's on it |
+| --- | --- |
+| Home | The trip in progress, if there is one. Where to?, Home, Work, recent places. |
+| Search | Places, addresses and stations, found near you. |
+| Route options | Each way there with times, lines and a LIVE tag where the agency publishes live times. EARLIER and LATER, a different start point, leave at or arrive by a time. "Compare with Google" (or Transitous) plans the same trip with the other source. |
+| Overview | A map of the whole route, each leg with its time, stops and live delay, service alerts. START. |
+| Trip | The live map and one instruction above it. On foot: the next turn and how far. On the platform: when the train comes and the ones after it. On board: stops left, the stop just passed and the next. The map follows you; LIST shows every turn or stop instead. |
+| Settings | Home and Work, where routes come from (Transitous or Google) and your Google key, walking speed, step-free routes, wake-up alert, buzzing, keeping the screen on, map direction, units, theme. |
+
+During a trip:
+
+- **The map** is drawn by the tool itself from OpenStreetMap vector tiles, in LightOS greys. On foot
+  it turns so the way you're going is up and sits you low on the screen so you see ahead; the route
+  ahead is bold, the part you've walked is dotted. Drag to look around, use the scroll wheel to zoom,
+  and tap the crosshair to follow again.
+- **Underground** there's no GPS, so the map moves your train along its line by the live arrival
+  times at each stop. Above ground it uses GPS when GPS agrees.
+- **Off the route or late** for a connection, it plans again from where you are (at most every 90
+  seconds). REROUTE does it on demand; on the platform it's MISSED, which plans from that stop.
+- **The wake-up alert** goes off about 90 seconds before your stop. LightOS wakes the screen and
+  brings the trip forward, so you can put the phone away on the train. It's scheduled as soon as
+  the trip starts, so it works even if the screen goes off on the walk to the station.
+- **Buzzes**: two short at a turn, three long before your stop, one when a new route is found.
+- **The scroll wheel** zooms the map, or scrolls the list. Pressing it switches between them.
+
+## Where the data comes from
+
+- **Routes, live times and service alerts: [Transitous](https://transitous.org)**, a free,
+  community-run routing service (MOTIS 2) that gathers public transit feeds worldwide. In New York
+  that includes the MTA subway, buses, LIRR and Metro-North with their live feeds; elsewhere it
+  depends on what each agency publishes ([sources](https://transitous.org/sources)).
+- **Map: [OpenStreetMap US](https://tiles.openstreetmap.us) vector tiles** (OpenMapTiles schema).
+  Map data © OpenStreetMap contributors.
+
+Both are free for non-commercial use, ask apps to say who they are and to go easy on them. The tool
+sends a User-Agent with your contact address, caps itself at 60 route searches a day, refreshes live
+times every 30 seconds only while the trip screen is on, caches map tiles for a day (up to 40 MB),
+and backs off when a server says it's busy. Keep it non-commercial, and keep the credits on screen.
+
+## Google Maps instead (optional)
+
+Settings → **Routes, places and map** switches between Transitous with OpenStreetMap (the default)
+and Google Maps Platform on your own API key:
+
+- **Routes:** Routes API, transit (`computeRoutes`).
+- **Search:** Places API (New), Text Search.
+- **Map:** Map Tiles API, 2D roadmap tiles styled in the same LightOS greys.
+
+Google's terms only allow its routes and places on a Google map, so the map always matches where the
+trip came from: a Google trip draws Google's map with "Google Maps" and Google's data credit on it,
+and a Transitous trip draws OpenStreetMap.
+
+### Setting up the key
+
+1. In the [Google Cloud console](https://console.cloud.google.com), make a project and link a
+   billing account. Google refuses these APIs without one, even inside the free amounts.
+2. Enable **Routes API**, **Places API (New)** and **Map Tiles API**.
+3. Create an API key. Under API restrictions choose **Restrict key** and tick only those three.
+   Leave application restrictions on None: the phone has no fixed address to lock it to.
+4. Optional but sensible: Billing → Budgets & alerts, a small budget with email alerts.
+5. On the phone: Door to Door → Settings → Routes, places and map. It asks for the key; type it in.
+
+The key is stored only in the tool's own settings on the phone. It is never in this repository, and
+it is sent only to Google.
+
+### Staying inside the free amounts
+
+The tool counts its Google calls and stops for the day at **300 route searches, 100 place
+searches and 3,000 map tiles**. A month of that stays under Google's free monthly amounts for each
+of the three. Those amounts are per billing account, so other use on the same account counts too.
+Settings shows today's counts. Tiles are fetched only while on screen, kept only as long as Google's
+cache headers allow (up to 30 MB), and the live refresh below is skipped when route searches run low.
+
+### What's different with Google
+
+- **Stops on board are counted, not named.** Google says how many stops a ride makes but not which,
+  so the ride screen shows "About 3 stops to Lorimer St" from the clock, and underground the train's
+  place on the line is estimated from the timetable.
+- **Live times:** Google folds live data into its times where it has it, but doesn't say when. From
+  15 minutes before your train leaves, the tool asks Google again every 90 seconds for that line from
+  that stop, and shows the new time and the next few trains.
+- **The map stays north up**, because the street names are part of Google's pictures and would turn
+  upside down. Your arrow still shows which way you're going.
+- **No service alerts and no step-free routing** from Google. Step-free stays a Transitous feature.
+
+## Setup
+
+You need a computer and your Light Phone with developer mode turned on in the
+[Light dashboard](https://dashboard.thelightphone.com) (Settings → Account → Developer Account).
+
+### 1. Name the tool and say who you are
+
+- In `tool/lighttool.toml`, change `io.github.heycrybaby.doortodoor` to a package name you own. It
+  can't change once the tool is registered with Light.
+- In `tool/src/main/kotlin/tool/door/DoorConfig.kt`, change `CONTACT_URL` to your repository's
+  address. It goes out with every request so the people running Transitous and the tiles can reach
+  you if something goes wrong.
+
+### 2. Build and install
+
+**Through Light (signed APK):** push this repo to a public GitHub repository. In the Light dashboard
+go to Developer Account → Manage Custom Tools → Submit New Tool, then press "submit build" with a
+git ref. Light's server builds and signs it and gives you an APK. Install it through the Tool
+Manager (`docs/sideloading`).
+
+**Locally:** open the repo in Android Studio (JDK 17), then:
+
+```sh
+./gradlew :tool:assembleDebug
+# install over Wi-Fi through the Tool Manager's developer upload (docs/sideloading):
+./gradlew :tool:uploadTool -Pdevice.ip=<phone ip> -Pdevice.token=<your 64-char hex key>
+```
+
+A local build is signed with the SDK's development key, so upload that key's fingerprint under
+Developer Keys in the Tool Manager first, as `docs/sideloading` explains. For the LightOS emulator,
+use the emulator `serverPackage` line in `lighttool.toml` and build with
+`-DlightSdk.allowAltServerPackage=true` (`docs/system_app`).
+
+### 3. First trip
+
+Open Door to Door, tap Where to?, search, pick a route, START. The first time it asks LightOS for
+your location and for notifications (the wake-up alert needs them). Set Home and Work in Settings
+to plan those with one tap.
+
+## Privacy
+
+- Your searches and the start and end of each trip go to Transitous; map tile requests go to
+  OpenStreetMap US. With Google switched on, they go to Google instead, under your key and Google's
+  privacy policy. Nothing else leaves the phone: no accounts, ads or analytics.
+- Home, Work, recent places, settings and the trip in progress are small JSON files in the tool's
+  own folder on the phone. Settings → Clear recent places empties the list.
+- Permissions: `INTERNET`, `ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION` (where you are),
+  `VIBRATE` (buzzes), `POST_NOTIFICATIONS` and the `alerts` capability (the wake-up alert).
+
+## Limits
+
+- Guidance needs the trip screen showing. It keeps the screen on by default (Settings); if you turn
+  the screen off, GPS and live updates stop until you turn it back on, and only the wake-up alert
+  keeps running.
+- No GPS underground: there the train's position is an estimate from live times. In stations with
+  no signal at all, live times stop updating too, and the map says so.
+- Transitous is run by volunteers, without uptime guarantees. If it's down, the tool can't plan.
+- 60 route searches a day (including automatic reroutes), out of courtesy to Transitous.
+- Map tiles stop at zoom 14 and are scaled up closer in, so very small paths may be missing.
+- Walking directions come from OpenStreetMap through Transitous, so they're as good as the local
+  map data. Step-free routing uses Transitous's wheelchair profile.
+- With Google: the daily caps above, and the differences listed under "What's different with Google".
+
+## Status
+
+Version 0.2.0, adding the Google option. Everything has been type-checked against the SDK, Compose
+and Ktor signatures, the routing, guidance, map, tile and Google parsing code is unit-tested (45
+tests, including every vector-tile test case from mapbox/mvt-fixtures and Google responses shaped
+as Google documents them), and it passes the SDK's build-time rules. It has not yet been built with
+Gradle or run on a Light Phone, and the Google code hasn't talked to Google yet, so expect a round of
+fixes on first install.
+
+## Code map
+
+```
+tool/
+  lighttool.toml                    id, label, version, permissions, alerts capability
+  src/main/kotlin/tool/door/
+    DoorConfig.kt                   service addresses, credits, timings, thresholds
+    DoorEntryPoint.kt               receives the wake-up alert from LightOS
+    api/                            Transitous and Google clients (Ktor), JSON parsing, polyline
+                                    decoding, the source switch
+    geo/                            distances, bearings, projecting onto a route
+    trip/                           the trip engine (where you are, what's next, missed connections),
+                                    live-time merging, turn instructions, the map scene, TripSession
+    map/                            vector tile decoding, styling, tile cache, the map painter
+    location/                       GPS through LightOS's location service
+    store/                          places, settings, the saved trip and daily Google counts
+    text/                           how times, distances and lines are worded
+    ui/                             components on Light's UI kit, the live map composable and
+                                    Google's map tiles, keys
+    screens/                        Home (the @InitialScreen), Search, Options, Time, Overview,
+                                    Trip, Alerts, Settings
+  src/test/kotlin/tool/door/        unit tests
+```
+
+Unit tests: `./gradlew :tool:testDebugUnitTest`.
+
+## Tool Library
+
+Door to Door follows Light's Tool Guidelines: one clear purpose, no feeds, no ads, no tracking, open
+source, built with the SDK and its UI kit. Whether it's accepted into the public Tool Library is up
+to Light. Building and sideloading it for yourself doesn't depend on that.
+
+## Licences
+
+- Light SDK: MIT, © The Light Phone (see `LICENSE`).
+- Map data © OpenStreetMap contributors (ODbL); tiles by OpenStreetMap US; schema © OpenMapTiles.
+- Route data through Transitous comes from each transit agency's open feeds, under their licences.
+- Google Maps content is used under the Google Maps Platform Terms of Service, on your own key.

@@ -1,0 +1,18 @@
+[tool]
+id = "io.github.heycrybaby.doortodoor"
+label = "Door to Door"
+versionCode = 2
+versionName = "0.2.0"
+permissions = [
+    "android.permission.INTERNET",
+    "android.permission.ACCESS_FINE_LOCATION",
+    "android.permission.ACCESS_COARSE_LOCATION",
+    "android.permission.VIBRATE",
+    "android.permission.POST_NOTIFICATIONS",
+]
+# "alerts" lets the tool wake the screen just before your stop.
+capabilities = ["alerts"]
+orientation = "portrait"
+# for the LightOS emulator, use the line below and build with -DlightSdk.allowAltServerPackage=true
+# serverPackage = "com.thelightphone.sdk.emulator"
+serverPackage = "com.lightos"
