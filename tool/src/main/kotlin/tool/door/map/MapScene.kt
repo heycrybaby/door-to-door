@@ -13,6 +13,8 @@ data class MapTarget(
     val anchorY: Float = 0.5f,
     val zoom: Double? = null,
     val fit: List<LatLon>? = null,
+    /** How far the map leans back, in degrees, so the way ahead shows in perspective. */
+    val tilt: Float = 0f,
 )
 
 /** One frame's worth of what the map shows. */

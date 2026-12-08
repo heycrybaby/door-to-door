@@ -166,7 +166,7 @@ to plan those with one tap.
 
 ## Status
 
-Version 0.2.1: a smoother position pointer, direction from your movement and "turn around" warnings, on top of 0.2.0's Google option. Everything has been type-checked against the SDK, Compose
+Version 0.2.2: a walking map that leans back like a navigation view, a smoother position pointer, direction from your movement and "turn around" warnings, on top of 0.2.0's Google option. Everything has been type-checked against the SDK, Compose
 and Ktor signatures, the routing, guidance, map, tile and Google parsing code is unit-tested (49
 tests, including every vector-tile test case from mapbox/mvt-fixtures and Google responses shaped
 as Google documents them), and it passes the SDK's build-time rules. It has not yet been built with

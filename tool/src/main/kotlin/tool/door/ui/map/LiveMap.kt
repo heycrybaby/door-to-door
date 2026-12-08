@@ -1,5 +1,10 @@
 package tool.door.ui.map
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -114,6 +119,12 @@ fun LiveMap(
     val tileSize = 256.0 * LocalDensity.current.density
     var size by remember { mutableStateOf(IntSize.Zero) }
 
+    // The lean eases in and out, and goes flat while you look around by hand.
+    val tilt by animateFloatAsState(
+        targetValue = if (state.following) target.tilt else 0f,
+        animationSpec = tween(durationMillis = 600),
+    )
+
     val goalYou = markers.firstOrNull { it.kind == MarkerKind.YOU || it.kind == MarkerKind.YOU_ESTIMATED }
 
     // Glide toward the target while following. Your marker glides with it, so it stays put on
@@ -182,10 +193,19 @@ fun LiveMap(
         }
     }
 
-    Box(modifier = modifier.onSizeChanged { size = it }) {
+    Box(modifier = modifier.onSizeChanged { size = it }.clipToBounds()) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    // Lean the flat map back from its bottom edge, and enlarge it so the far
+                    // corners stay covered once it narrows into the distance.
+                    rotationX = tilt
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                    val grow = 1f + tilt / 30f * 0.5f
+                    scaleX = grow
+                    scaleY = grow
+                }
                 .pointerInput(Unit) {
                     detectTransformGestures { _, pan, zoom, _ ->
                         val cam = state.camera ?: return@detectTransformGestures

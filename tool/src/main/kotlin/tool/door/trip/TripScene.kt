@@ -159,7 +159,9 @@ object TripScene {
         }
         you?.let { markers += it }
         val turned = if (northUp) 0.0 else bearing ?: lastBearing
-        return MapScene(MapTarget(center = center, bearing = turned, anchorY = anchorY), routes, markers)
+        // Walking with the map turned your way, it leans back like Google's navigation view.
+        val tilt = if (!northUp && phase == Phase.WALK) DoorConfig.MAP_TILT_DEGREES else 0f
+        return MapScene(MapTarget(center = center, bearing = turned, anchorY = anchorY, tilt = tilt), routes, markers)
     }
 
     /** Frames the whole trip, for the overview before starting. */
