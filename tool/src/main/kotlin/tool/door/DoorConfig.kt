@@ -3,7 +3,7 @@ package tool.door
 /** Every tunable number in one place. Distances are meters, times are seconds unless named otherwise. */
 object DoorConfig {
     const val APP_NAME = "DoorToDoor"
-    const val VERSION = "0.2.4"
+    const val VERSION = "0.2.5"
 
     /**
      * Where the people running Transitous and the OSM US map tiles can reach whoever runs this copy.
