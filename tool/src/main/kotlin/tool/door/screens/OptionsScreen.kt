@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import tool.door.DoorConfig
+import tool.door.geo.Geo
 import tool.door.api.Itinerary
 import tool.door.api.PlanRequest
 import tool.door.api.SourceKind
@@ -116,17 +117,30 @@ class OptionsViewModel(val destination: Place) : DoorViewModel<Back>() {
             error = null,
         )
         job = viewModelScope.launch {
+            var guessed = false
             val from = s.origin ?: run {
                 if (!LocationFeed.hasPermission()) {
                     _state.update { it.copy(status = Status.NEEDS_LOCATION) }
                     return@launch
                 }
-                val fix = LocationFeed.current()
-                if (fix == null) {
-                    _state.update { it.copy(status = Status.NO_FIX) }
-                    return@launch
+                val fresh = LocationFeed.recent()
+                if (fresh != null) {
+                    Place("Your location", "", fresh.pos)
+                } else {
+                    // GPS is still searching: plan from where you last were, and check it below.
+                    val guess = LocationFeed.lastKnown()
+                    if (guess != null) {
+                        guessed = true
+                        Place("Your location", "", guess)
+                    } else {
+                        val fix = LocationFeed.current(waitMs = 45_000)
+                        if (fix == null) {
+                            _state.update { it.copy(status = Status.NO_FIX) }
+                            return@launch
+                        }
+                        Place("Your location", "", fix.pos)
+                    }
                 }
-                Place("Your location", "", fix.pos)
             }
             _state.update { it.copy(status = Status.PLANNING, from = from) }
             try {
@@ -144,6 +158,11 @@ class OptionsViewModel(val destination: Place) : DoorViewModel<Back>() {
                 throw e
             } catch (e: RouteException) {
                 _state.update { it.copy(status = Status.FAILED, error = e.userMessage) }
+            }
+            if (guessed) {
+                // Once GPS answers, plan again if you've moved away from where you last were.
+                val real = LocationFeed.current(maxAgeSeconds = 60, waitMs = 90_000) ?: return@launch
+                if (Geo.distance(real.pos, from.pos) > DoorConfig.REPLAN_DISTANCE) plan()
             }
         }
     }
@@ -201,6 +220,7 @@ class OptionsScreen(activity: SealedLightActivity, private val destination: Plac
     override fun createViewModel() = OptionsViewModel(destination)
 
     override fun willShow() {
+        super.willShow()
         viewModel.recheck()
     }
 

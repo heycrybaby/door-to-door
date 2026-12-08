@@ -139,6 +139,7 @@ class TripScreen(activity: SealedLightActivity) : DoorScreen<Unit, TripViewModel
     override fun createViewModel() = TripViewModel()
 
     override fun willShow() {
+        super.willShow()
         TripSession.notifications = lightContext.notifications
         TripSession.follow()
         viewModel.onShown()
@@ -149,6 +150,7 @@ class TripScreen(activity: SealedLightActivity) : DoorScreen<Unit, TripViewModel
     }
 
     override fun onAppPause() {
+        super.onAppPause()
         // Screen off or another tool: stop GPS and polling. The wake-up alert stays scheduled.
         TripSession.stopFollowing()
     }

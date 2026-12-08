@@ -22,6 +22,11 @@ import com.thelightphone.sdk.shared.LightServiceMethod
 import com.thelightphone.sdk.shared.getOrNull
 import tool.door.DoorConfig
 import tool.door.api.LatLon
+import tool.door.api.num
+import tool.door.api.long
+import tool.door.api.parseJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import tool.door.trip.Fix
 
 /**
@@ -60,6 +65,77 @@ object LocationFeed {
 
     private val _status = MutableStateFlow(Status.UNKNOWN)
     val status: StateFlow<Status> = _status.asStateFlow()
+
+    private var warm = false
+    private var saveFile: java.io.File? = null
+    private var savedAt = 0L
+
+    /** Where you were when the tool last had a position, kept across restarts. */
+    @Volatile
+    private var lastSaved: Fix? = null
+
+    /** Loads where you last were, so planning can start from it before GPS answers. */
+    fun init(filesDir: java.io.File) {
+        val f = java.io.File(filesDir, "door/last-position.json")
+        saveFile = f
+        runCatching {
+            val o = parseJsonObject(f.readText()) ?: return
+            val lat = o.num("lat") ?: return
+            val lon = o.num("lon") ?: return
+            val at = o.long("at") ?: return
+            lastSaved = Fix(LatLon(lat, lon), o.num("accuracy") ?: 999.0, Instant.ofEpochMilli(at))
+        }
+    }
+
+    private fun remember(fix: Fix) {
+        lastSaved = fix
+        val now = System.currentTimeMillis()
+        if (now - savedAt < 60_000) return
+        savedAt = now
+        val f = saveFile ?: return
+        val json = buildJsonObject {
+            put("lat", fix.pos.lat)
+            put("lon", fix.pos.lon)
+            put("accuracy", fix.accuracy)
+            put("at", fix.time.toEpochMilli())
+        }
+        runCatching {
+            f.parentFile?.mkdirs()
+            f.writeText(json.toString())
+        }
+    }
+
+    /**
+     * GPS on while the tool is open, so it has found the satellites by the time you've picked
+     * where to go. [cool] turns it off when the tool goes to the background.
+     */
+    @Synchronized
+    fun warm() {
+        if (warm) return
+        warm = true
+        acquire()
+    }
+
+    @Synchronized
+    fun cool() {
+        if (!warm) return
+        warm = false
+        release()
+    }
+
+    /** The latest position if it's from the last [maxAgeSeconds], without waiting. */
+    fun recent(maxAgeSeconds: Long = 120): Fix? =
+        _fix.value?.takeIf { it.time.isAfter(Instant.now().minusSeconds(maxAgeSeconds)) }
+
+    /**
+     * A rough idea of where you are while GPS is still searching: your last position from the
+     * past [maxAgeMinutes], else the default place set in LightOS.
+     */
+    suspend fun lastKnown(maxAgeMinutes: Long = 60): LatLon? {
+        val cutoff = Instant.now().minusSeconds(maxAgeMinutes * 60)
+        (_fix.value ?: lastSaved)?.takeIf { it.time.isAfter(cutoff) }?.let { return it.pos }
+        return defaultLocation()
+    }
 
     @Synchronized
     fun acquire() {
@@ -110,6 +186,7 @@ object LocationFeed {
                     if (old == null || fresh.time.isAfter(old.time)) {
                         if (old != null) noteGap(fresh.time.toEpochMilli() - old.time.toEpochMilli())
                         _fix.value = fresh
+                        remember(fresh)
                     }
                     _status.value = Status.OK
                 }

@@ -3,7 +3,7 @@ package tool.door
 /** Every tunable number in one place. Distances are meters, times are seconds unless named otherwise. */
 object DoorConfig {
     const val APP_NAME = "DoorToDoor"
-    const val VERSION = "0.2.2"
+    const val VERSION = "0.2.3"
 
     /**
      * Where the people running Transitous and the OSM US map tiles can reach whoever runs this copy.
@@ -43,6 +43,12 @@ object DoorConfig {
 
     /** The walking map's lean, like Google's navigation view. */
     const val MAP_TILT_DEGREES = 30f
+
+    /** Plans made from your last known spot are redone if GPS finds you farther away than this. */
+    const val REPLAN_DISTANCE = 150.0
+
+    /** A first rough position is shown, with its circle, if it's at least this good. */
+    const val ROUGH_ACCURACY = 300.0
     const val MISSED_DISTANCE = 150.0
     const val MISSED_GRACE_SECONDS = 30L
     const val TURN_CUE_DISTANCE = 30.0

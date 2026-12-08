@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import tool.door.map.TileStore
+import tool.door.location.LocationFeed
 import tool.door.ui.map.GoogleTiles
 import tool.door.store.DoorStore
 import tool.door.trip.TripSession
@@ -35,6 +36,7 @@ object Door {
         DoorStore.init(filesDir)
         TileStore.init(filesDir)
         GoogleTiles.init(filesDir)
+        LocationFeed.init(filesDir)
         applyTheme(DoorStore.settings.value.dark)
         TripSession.restore()
     }
@@ -50,6 +52,15 @@ abstract class DoorScreen<R, VM : LightViewModel<R>>(protected val lightActivity
 
     init {
         Door.ensureInit(lightContext.filesDir)
+    }
+
+    // GPS warms up whenever the tool is open. Screens that override these call super.
+    override fun willShow() {
+        LocationFeed.warm()
+    }
+
+    override fun onAppPause() {
+        LocationFeed.cool()
     }
 }
 

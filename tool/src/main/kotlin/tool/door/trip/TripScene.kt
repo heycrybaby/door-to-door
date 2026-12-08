@@ -105,10 +105,20 @@ object TripScene {
                     bearing = if (Geo.distance(gps.pos, back) > 5.0) Geo.bearing(gps.pos, back) else route.bearingAt(along)
                     you = Marker(gps.pos, MarkerKind.YOU, heading = course ?: bearing, accuracy = gps.accuracy)
                 } else {
-                    // No GPS: where you should be by now, drawn hollow.
-                    center = onRoute
+                    val rough = s.fix?.takeIf {
+                        it.accuracy <= DoorConfig.ROUGH_ACCURACY &&
+                            Duration.between(it.time, s.now).seconds <= DoorConfig.FRESH_FIX_SECONDS
+                    }
                     bearing = route.bearingAt(along)
-                    you = Marker(onRoute, MarkerKind.YOU_ESTIMATED, heading = bearing)
+                    if (rough != null) {
+                        // A first rough position while GPS sharpens: shown with its wide circle.
+                        center = rough.pos
+                        you = Marker(rough.pos, MarkerKind.YOU, heading = course ?: bearing, accuracy = rough.accuracy)
+                    } else {
+                        // No GPS: where you should be by now, drawn hollow.
+                        center = onRoute
+                        you = Marker(onRoute, MarkerKind.YOU_ESTIMATED, heading = bearing)
+                    }
                 }
             }
             Phase.WAIT -> {
