@@ -1,5 +1,8 @@
 package tool.door.trip
 
+import tool.door.DoorConfig
+import kotlin.math.abs
+import java.time.Duration
 import tool.door.api.LatLon
 import tool.door.geo.Geo
 import tool.door.map.MapScene
@@ -72,20 +75,35 @@ object TripScene {
             Phase.WALK -> {
                 val route = engine.route(i)
                 val along = Views.walk(engine, s.progress, s.now, s.fix, s.destination.name)?.along ?: 0.0
-                routes += RouteLine(Geo.slice(route.path, route.cumulative, 0.0, along), RouteStyle.DONE)
-                routes += RouteLine(Geo.slice(route.path, route.cumulative, along, route.length), RouteStyle.WALK_AHEAD)
-                val onRoute = route.pointAt(along)
+                val m = s.motion
+                val course = m?.freshCourse(s.now)?.takeIf { m.moving }
+                val ahead0 = route.bearingAt(along)
+                val forward = course != null && ahead0 != null && abs(Geo.turn(ahead0, course)) < 50.0
+                // Between readings, carry you on along the route at your own pace, so the pointer
+                // keeps up with you instead of catching up every reading.
+                val lead = if (gps != null && s.progress.onRoute && forward && m != null) {
+                    val since = Duration.between(gps.time, s.now).toMillis() / 1000.0
+                    m.speed * since.coerceIn(0.0, DoorConfig.PREDICT_MAX_SECONDS)
+                } else {
+                    0.0
+                }
+                val shown = (along + lead).coerceAtMost(route.length)
+                routes += RouteLine(Geo.slice(route.path, route.cumulative, 0.0, shown), RouteStyle.DONE)
+                routes += RouteLine(Geo.slice(route.path, route.cumulative, shown, route.length), RouteStyle.WALK_AHEAD)
+                val onRoute = route.pointAt(shown)
                 if (gps != null && s.progress.onRoute) {
                     // On the route: sit on it and look along it, so GPS wobble doesn't shake the map.
+                    // The pointer shows the way you're actually walking when that's not along it.
                     center = onRoute
-                    bearing = route.bearingAt(along)
-                    you = Marker(onRoute, MarkerKind.YOU, heading = bearing, accuracy = gps.accuracy)
+                    bearing = route.bearingAt(shown)
+                    val pointer = if (course != null && !forward) course else bearing
+                    you = Marker(onRoute, MarkerKind.YOU, heading = pointer, accuracy = gps.accuracy)
                 } else if (gps != null) {
                     // Off it: show where you really are, turned toward the way back.
                     center = gps.pos
-                    val ahead = route.pointAt((along + 30.0).coerceAtMost(route.length))
-                    bearing = if (Geo.distance(gps.pos, ahead) > 5.0) Geo.bearing(gps.pos, ahead) else route.bearingAt(along)
-                    you = Marker(gps.pos, MarkerKind.YOU, heading = bearing, accuracy = gps.accuracy)
+                    val back = route.pointAt((along + 30.0).coerceAtMost(route.length))
+                    bearing = if (Geo.distance(gps.pos, back) > 5.0) Geo.bearing(gps.pos, back) else route.bearingAt(along)
+                    you = Marker(gps.pos, MarkerKind.YOU, heading = course ?: bearing, accuracy = gps.accuracy)
                 } else {
                     // No GPS: where you should be by now, drawn hollow.
                     center = onRoute

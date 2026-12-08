@@ -28,6 +28,7 @@ import tool.door.api.SourceKind
 import tool.door.api.Sources
 import tool.door.api.Transitous
 import tool.door.api.RouteException
+import tool.door.geo.Geo
 import tool.door.location.LocationFeed
 import tool.door.store.DoorStore
 import tool.door.store.Place
@@ -55,6 +56,8 @@ data class TripState(
     /** The last live update failed; times shown may be old. */
     val liveTrouble: Boolean = false,
     val lastLiveUpdate: Instant? = null,
+    /** Speed and direction from your recent positions: the stand-in for a compass. */
+    val motion: MotionReading? = null,
 )
 
 /**
@@ -80,6 +83,9 @@ object TripSession {
     private var wakeAt: Instant? = null
     private var wakeLeg = -1
     private var cuedTurn: String? = null
+    private val motion = Motion()
+    private var wrongWayFixes = 0
+    private var wrongWayWarnedAt: Instant? = null
     private var cuedStopLeg = -1
 
     /** Set by the trip screen; scheduling alerts needs it. */
@@ -114,6 +120,9 @@ object TripSession {
         lastGoogleRefresh = null
         engine = Engine(itinerary)
         cuedTurn = null
+        motion.reset()
+        wrongWayFixes = 0
+        wrongWayWarnedAt = null
         cuedStopLeg = -1
         _state.value = TripState(
             itinerary = itinerary,
@@ -175,7 +184,15 @@ object TripSession {
         val fix = newFix ?: s.fix
         val (progress, events) = e.advance(s.progress, now, fix)
         val notice = s.notice.takeIf { s.noticeAt != null && Duration.between(s.noticeAt, now).seconds < 8 }
-        val next = s.copy(progress = progress, now = now, fix = fix, notice = notice, noticeAt = if (notice == null) null else s.noticeAt)
+        val moved = newFix?.let { e.usable(it, now) }?.let { motion.add(it) }
+        val next = s.copy(
+            progress = progress,
+            now = now,
+            fix = fix,
+            notice = notice,
+            noticeAt = if (notice == null) null else s.noticeAt,
+            motion = motion.reading(),
+        )
         _state.value = next
         if (progress.legIndex != s.progress.legIndex) {
             persist()
@@ -199,7 +216,36 @@ object TripSession {
             }
         }
         cue(next, e)
+        if (moved != null && events.isEmpty()) checkDirection(next, e)
         updateWake(next)
+    }
+
+    /**
+     * Without a compass, the first sign of facing the wrong way is walking the wrong way. A few
+     * readings in a row heading back along the route get a buzz and "turn around", at most every
+     * 30 seconds.
+     */
+    private fun checkDirection(s: TripState, e: Engine) {
+        if (e.phase(s.progress, s.now) != Phase.WALK || !s.progress.onRoute) {
+            wrongWayFixes = 0
+            return
+        }
+        val m = s.motion ?: return
+        val course = m.freshCourse(s.now)
+        if (!m.moving || course == null) return
+        val route = e.route(s.progress.legIndex)
+        val along = s.progress.walkAlong
+        if (route.length - along < 25.0) return
+        val ahead = route.bearingAt(along) ?: return
+        val off = kotlin.math.abs(Geo.turn(ahead, course))
+        if (off > 120.0) wrongWayFixes++ else if (off < 60.0) wrongWayFixes = 0
+        val quiet = wrongWayWarnedAt?.let { Duration.between(it, s.now).seconds < 30 } ?: false
+        if (wrongWayFixes >= DoorConfig.WRONG_WAY_FIXES && !quiet) {
+            wrongWayFixes = 0
+            wrongWayWarnedAt = s.now
+            _state.value = _state.value?.copy(notice = "Wrong way: turn around.", noticeAt = s.now)
+            _cues.tryEmit(Cue.TURN)
+        }
     }
 
     private fun cue(s: TripState, e: Engine) {

@@ -3,7 +3,7 @@ package tool.door
 /** Every tunable number in one place. Distances are meters, times are seconds unless named otherwise. */
 object DoorConfig {
     const val APP_NAME = "DoorToDoor"
-    const val VERSION = "0.2.0"
+    const val VERSION = "0.2.1"
 
     /**
      * Where the people running Transitous and the OSM US map tiles can reach whoever runs this copy.
@@ -23,7 +23,7 @@ object DoorConfig {
 
     // How often things refresh while the trip screen is on.
     const val LIVE_POLL_SECONDS = 30L
-    const val LOCATION_POLL_MS = 2_000L
+    const val LOCATION_POLL_MS = 1_000L
     const val LOCATION_LEASE_RENEW_SECONDS = 25L
     const val TICK_MS = 1_000L
 
@@ -34,6 +34,12 @@ object DoorConfig {
     const val ARRIVE_DESTINATION = 30.0
     const val OFF_ROUTE = 45.0
     const val OFF_ROUTE_FIXES = 3
+
+    /** Readings in a row walking back along the route before "turn around". */
+    const val WRONG_WAY_FIXES = 3
+
+    /** How far ahead the pointer may be drawn between GPS readings, at your walking speed. */
+    const val PREDICT_MAX_SECONDS = 2.0
     const val MISSED_DISTANCE = 150.0
     const val MISSED_GRACE_SECONDS = 30L
     const val TURN_CUE_DISTANCE = 30.0

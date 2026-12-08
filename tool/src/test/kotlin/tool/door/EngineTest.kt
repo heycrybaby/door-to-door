@@ -39,7 +39,7 @@ class EngineTest {
         assertEquals(Phase.WALK, e.phase(p, t(0)))
         var w = Views.walk(e, p, t(0), start, "BAM")!!
         assertEquals(Turn.DEPART, w.maneuver.turn)
-        assertEquals("Head north on Wyckoff Ave", w.maneuver.text)
+        assertEquals("Head north on Wyckoff Ave toward Myrtle Ave", w.maneuver.text)
         near(w.distanceToManeuver!!, 200.0, 2.0, "to the corner")
         assertEquals("Turn right onto Myrtle Ave", w.then?.text)
         assertEquals("Bedford Av", w.targetName)

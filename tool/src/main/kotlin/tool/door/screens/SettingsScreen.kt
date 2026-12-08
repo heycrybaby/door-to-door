@@ -17,6 +17,7 @@ import tool.door.api.Google
 import tool.door.api.SourceKind
 import tool.door.api.Transitous
 import com.thelightphone.sdk.textentry.LightTextEditResult
+import tool.door.location.LocationFeed
 import tool.door.store.Quota
 import tool.door.ui.map.GoogleTiles
 import tool.door.store.DoorStore
@@ -204,6 +205,13 @@ class SettingsScreen(activity: SealedLightActivity) : DoorScreen<Unit, SettingsV
                 )
 
                 SectionLabel("About")
+                LocationFeed.typicalGapSeconds?.let { gap ->
+                    LightText(
+                        text = "GPS on this phone: a new position about every ${"%.1f".format(java.util.Locale.US, gap)} s",
+                        variant = LightTextVariant.Fine,
+                        lighten = true,
+                    )
+                }
                 LightText(
                     text = "Transitous route searches left today: ${Transitous.plansLeftToday} of ${DoorConfig.MAX_PLANS_PER_DAY}",
                     variant = LightTextVariant.Fine,

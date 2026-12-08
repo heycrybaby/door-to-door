@@ -62,6 +62,7 @@ import tool.door.map.MapPainter
 import tool.door.map.MapPalette
 import tool.door.map.MapTarget
 import tool.door.map.Marker
+import tool.door.map.MarkerKind
 import tool.door.map.RouteLine
 import tool.door.map.TileGeometry
 import tool.door.map.TileKey
@@ -75,6 +76,12 @@ class MapState(initialZoom: Double = 17.0) {
     var following by mutableStateOf(true)
     var zoom by mutableStateOf(initialZoom)
     internal var camera by mutableStateOf<Camera?>(null)
+
+    /** Where your marker is drawn while following: it slides between GPS readings with the map. */
+    internal var you by mutableStateOf<Marker?>(null)
+
+    /** When the last new position came in, to pace the slide to how often they arrive. */
+    internal var lastGoalNanos = 0L
 }
 
 /**
@@ -107,17 +114,28 @@ fun LiveMap(
     val tileSize = 256.0 * LocalDensity.current.density
     var size by remember { mutableStateOf(IntSize.Zero) }
 
-    // Glide toward the target while following.
-    LaunchedEffect(target, state.following, size, tileSize) {
+    val goalYou = markers.firstOrNull { it.kind == MarkerKind.YOU || it.kind == MarkerKind.YOU_ESTIMATED }
+
+    // Glide toward the target while following. Your marker glides with it, so it stays put on
+    // screen while the streets move under it, as in Google or Apple Maps.
+    LaunchedEffect(target, goalYou?.pos, goalYou?.heading, state.following, size, tileSize) {
         if (!state.following || size == IntSize.Zero) return@LaunchedEffect
         val goal = goalCamera(target, state, size, tileSize)
         val start = state.camera?.copy(tileSize = tileSize) ?: goal
+        val fromYou = state.you?.takeIf { goalYou != null && it.kind == goalYou.kind } ?: goalYou
         val startNanos = withFrameNanos { it }
+        val gapMs = if (state.lastGoalNanos == 0L) Long.MAX_VALUE else (startNanos - state.lastGoalNanos) / 1_000_000
+        state.lastGoalNanos = startNanos
+        // A small step (walking, riding) slides evenly over about the time between readings, so the
+        // movement is continuous rather than a hop every reading. A big jump eases in quickly.
+        val step = if (fromYou != null && goalYou != null) Geo.distance(fromYou.pos, goalYou.pos) else 0.0
+        val steady = step < 80.0 && start.zoom == goal.zoom && gapMs in 300L..4_000L
+        val durationNanos = if (steady) gapMs.coerceIn(600L, 2_500L) * 1_000_000.0 else 700_000_000.0
         var done = false
         while (!done) {
             done = withFrameNanos { now ->
-                val f = ((now - startNanos) / 700_000_000.0).coerceIn(0.0, 1.0)
-                val e = 1 - (1 - f) * (1 - f) * (1 - f)
+                val f = ((now - startNanos) / durationNanos).coerceIn(0.0, 1.0)
+                val e = if (steady) f else 1 - (1 - f) * (1 - f) * (1 - f)
                 state.camera = Camera(
                     x = start.x + (goal.x - start.x) * e,
                     y = start.y + (goal.y - start.y) * e,
@@ -125,9 +143,32 @@ fun LiveMap(
                     bearing = Geo.normalize(start.bearing + Geo.turn(start.bearing, goal.bearing) * e),
                     tileSize = tileSize,
                 )
+                state.you = if (fromYou != null && goalYou != null) {
+                    val h0 = fromYou.heading
+                    val h1 = goalYou.heading
+                    Marker(
+                        pos = LatLon(
+                            fromYou.pos.lat + (goalYou.pos.lat - fromYou.pos.lat) * e,
+                            fromYou.pos.lon + (goalYou.pos.lon - fromYou.pos.lon) * e,
+                        ),
+                        kind = goalYou.kind,
+                        heading = if (h0 != null && h1 != null) Geo.normalize(h0 + Geo.turn(h0, h1) * e) else h1,
+                        accuracy = goalYou.accuracy,
+                    )
+                } else {
+                    goalYou
+                }
                 f >= 1.0
             }
         }
+    }
+
+    // While following, your marker is drawn where the glide has it; otherwise where GPS put it.
+    val shownYou = state.you
+    val drawn = if (state.following && goalYou != null && shownYou != null && shownYou.kind == goalYou.kind) {
+        markers.map { if (it === goalYou) shownYou else it }
+    } else {
+        markers
     }
 
     // The scroll wheel zooms.
@@ -165,7 +206,7 @@ fun LiveMap(
             if (texts.size > 300) texts.clear()
             if (google) {
                 drawGoogleTiles(cam, vp, look)
-                MapPainter.paint(ComposeMapCanvas(this, measurer, paths, texts), cam, vp, emptyList(), routes, markers, palette, density)
+                MapPainter.paint(ComposeMapCanvas(this, measurer, paths, texts), cam, vp, emptyList(), routes, drawn, palette, density)
                 return@Canvas
             }
             val z = MapMath.tileZoom(cam.zoom, DoorConfig.TILE_MAX_ZOOM)
@@ -182,7 +223,7 @@ fun LiveMap(
                     }
                 }
             }
-            MapPainter.paint(ComposeMapCanvas(this, measurer, paths, texts), cam, vp, tiles, routes, markers, palette, density)
+            MapPainter.paint(ComposeMapCanvas(this, measurer, paths, texts), cam, vp, tiles, routes, drawn, palette, density)
         }
         if (google) {
             Column(

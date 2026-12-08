@@ -94,9 +94,9 @@ object Views {
         val stepIndex = route.stepAt(along)
         val out = ArrayList<Pair<Maneuver, Double>>()
         if (steps.isNotEmpty() && stepIndex == 0 && along < 10.0 && steps[0].direction == "DEPART") {
-            out += Instructions.forStep(steps[0]) to along
+            out += Instructions.forStep(steps[0], steps.getOrNull(1)) to along
         }
-        for (k in stepIndex + 1 until steps.size) out += Instructions.forStep(steps[k]) to route.stepStarts[k]
+        for (k in stepIndex + 1 until steps.size) out += Instructions.forStep(steps[k], steps.getOrNull(k + 1)) to route.stepStarts[k]
         out += Instructions.arrival(leg, legs.getOrNull(i - 1), legs.getOrNull(i + 1), destinationName) to route.length
         return out
     }

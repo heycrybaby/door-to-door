@@ -15,7 +15,8 @@ data class Maneuver(val turn: Turn, val text: String)
 
 /** Turns MOTIS step instructions into short, plain sentences. */
 object Instructions {
-    fun forStep(step: Step): Maneuver {
+    /** [next] lets the first instruction name the street ahead: with no compass, "toward" orients you. */
+    fun forStep(step: Step, next: Step? = null): Maneuver {
         step.text?.let { own ->
             // Sources that write their own sentences (Google) keep them; the icon still comes
             // from the direction.
@@ -27,13 +28,16 @@ object Instructions {
         return when (step.direction) {
             "DEPART" -> {
                 val heading = step.path.takeIf { it.size >= 2 }?.let { Geo.compass(Geo.bearing(it.first(), it.last())) }
+                val toward = next?.street?.takeIf {
+                    it.isNotBlank() && !it.equals("unnamed", ignoreCase = true) && !it.equals(street, ignoreCase = true)
+                }
                 val text = when {
                     heading != null && street != null -> "Head $heading on $street"
                     heading != null -> "Head $heading"
                     street != null -> "Start on $street"
                     else -> "Start walking"
                 }
-                Maneuver(Turn.DEPART, text)
+                Maneuver(Turn.DEPART, if (toward != null) "$text toward $toward" else text)
             }
             "LEFT" -> onto("Turn left", Turn.LEFT)
             "RIGHT" -> onto("Turn right", Turn.RIGHT)

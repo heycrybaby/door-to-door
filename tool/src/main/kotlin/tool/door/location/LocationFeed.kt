@@ -41,6 +41,23 @@ object LocationFeed {
     /** The latest position; older ones stay until a newer one arrives. */
     val fix: StateFlow<Fix?> = _fix.asStateFlow()
 
+    /** Gaps, in ms, between the last few new positions LightOS handed over. */
+    private val gaps = ArrayDeque<Long>()
+
+    /**
+     * How often LightOS has been giving a new position, as a typical gap in seconds, or null
+     * before there are enough readings. Settings shows it.
+     */
+    val typicalGapSeconds: Double?
+        @Synchronized get() = if (gaps.size < 5) null else gaps.sorted()[gaps.size / 2] / 1000.0
+
+    @Synchronized
+    private fun noteGap(ms: Long) {
+        if (ms <= 0 || ms > 60_000) return
+        gaps.addLast(ms)
+        while (gaps.size > 40) gaps.removeFirst()
+    }
+
     private val _status = MutableStateFlow(Status.UNKNOWN)
     val status: StateFlow<Status> = _status.asStateFlow()
 
@@ -90,7 +107,10 @@ object LocationFeed {
                 }
                 read()?.let { fresh ->
                     val old = _fix.value
-                    if (old == null || fresh.time.isAfter(old.time)) _fix.value = fresh
+                    if (old == null || fresh.time.isAfter(old.time)) {
+                        if (old != null) noteGap(fresh.time.toEpochMilli() - old.time.toEpochMilli())
+                        _fix.value = fresh
+                    }
                     _status.value = Status.OK
                 }
                 delay(DoorConfig.LOCATION_POLL_MS)
