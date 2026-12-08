@@ -205,6 +205,11 @@ class SettingsScreen(activity: SealedLightActivity) : DoorScreen<Unit, SettingsV
                 )
 
                 SectionLabel("About")
+                LightText(
+                    text = "Door to Door ${DoorConfig.VERSION}",
+                    variant = LightTextVariant.Fine,
+                    lighten = true,
+                )
                 LocationFeed.typicalGapSeconds?.let { gap ->
                     LightText(
                         text = "GPS on this phone: a new position about every ${"%.1f".format(java.util.Locale.US, gap)} s",

@@ -16,7 +16,7 @@ data class MotionReading(
 
     /** [course] if it was measured in the last few seconds. */
     fun freshCourse(now: Instant): Double? =
-        course?.takeIf { courseAt != null && Duration.between(courseAt, now).seconds <= 6 }
+        course?.takeIf { courseAt != null && Duration.between(courseAt, now).seconds <= 12 }
 
     companion object {
         const val MOVING_SPEED = 0.6

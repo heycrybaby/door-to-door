@@ -140,8 +140,9 @@ fun LiveMap(
         // A small step (walking, riding) slides evenly over about the time between readings, so the
         // movement is continuous rather than a hop every reading. A big jump eases in quickly.
         val step = if (fromYou != null && goalYou != null) Geo.distance(fromYou.pos, goalYou.pos) else 0.0
-        val steady = step < 80.0 && start.zoom == goal.zoom && gapMs in 300L..4_000L
-        val durationNanos = if (steady) gapMs.coerceIn(600L, 2_500L) * 1_000_000.0 else 700_000_000.0
+        // LightOS can take several seconds between positions, so the slide may be just as long.
+        val steady = step < 80.0 && start.zoom == goal.zoom && gapMs in 300L..8_000L
+        val durationNanos = if (steady) gapMs.coerceIn(600L, 7_000L) * 1_000_000.0 else 700_000_000.0
         var done = false
         while (!done) {
             done = withFrameNanos { now ->

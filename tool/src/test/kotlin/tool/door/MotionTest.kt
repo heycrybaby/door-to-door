@@ -41,7 +41,7 @@ class MotionTest {
         val r = m.reading()
         assertTrue(!r.moving, "speed ${r.speed}")
         assertEquals(course, r.course)
-        assertNull(r.freshCourse(t0.plusSeconds(20)))
+        assertNull(r.freshCourse(t0.plusSeconds(30)))
     }
 
     @Test
