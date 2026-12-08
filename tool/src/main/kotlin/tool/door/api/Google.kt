@@ -1,6 +1,7 @@
 package tool.door.api
 
 import io.ktor.client.HttpClient
+import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.header
@@ -42,6 +43,11 @@ object Google : RouteSource {
 
     const val ROUTES = "google-routes"
     const val SEARCHES = "google-searches"
+    const val PHOTOS = "google-photos"
+    private const val NEARBY_URL = "https://places.googleapis.com/v1/places:searchNearby"
+
+    /** The basic fields plus photos: still the Pro tier for search, nothing from the pricier tiers. */
+    private const val BROWSE_FIELDS = "$PLACE_FIELDS,places.photos"
 
     private val client: HttpClient by lazy {
         HttpClient(OkHttp) {
@@ -87,6 +93,80 @@ object Google : RouteSource {
         }
         val response = post(SEARCH_URL, key, PLACE_FIELDS, body)
         return GoogleParse.places(parseJsonObject(response) ?: throw RouteException(RouteException.Kind.Server, "search"))
+    }
+
+    private fun takeSearch() {
+        if (!Quota.take(SEARCHES, DoorConfig.GOOGLE_SEARCHES_PER_DAY)) {
+            throw RouteException(
+                RouteException.Kind.DailyLimit,
+                custom = "That's today's ${DoorConfig.GOOGLE_SEARCHES_PER_DAY} Google searches, to keep your key free. Switch to Transitous in Settings, or try again tomorrow.",
+            )
+        }
+    }
+
+    /** Places for the Map screen, like "coffee" near [near]. One place search. */
+    suspend fun browse(query: String, near: LatLon, limit: Int = 20): List<PlaceInfo> {
+        val key = key()
+        takeSearch()
+        val body = buildJsonObject {
+            put("textQuery", query)
+            put("pageSize", limit.coerceIn(1, 20))
+            put("languageCode", "en")
+            put("locationBias", buildJsonObject {
+                put("circle", buildJsonObject {
+                    put("center", point(near))
+                    put("radius", 2_000.0)
+                })
+            })
+        }
+        val response = post(SEARCH_URL, key, BROWSE_FIELDS, body)
+        return GoogleParse.placeInfos(parseJsonObject(response) ?: throw RouteException(RouteException.Kind.Server, "search"))
+    }
+
+    /** What's at a spot tapped on Google's map: the nearest place within 40 m. One place search. */
+    suspend fun nearby(pos: LatLon): PlaceInfo? {
+        val key = key()
+        takeSearch()
+        val body = buildJsonObject {
+            put("maxResultCount", 1)
+            put("rankPreference", "DISTANCE")
+            put("languageCode", "en")
+            put("locationRestriction", buildJsonObject {
+                put("circle", buildJsonObject {
+                    put("center", point(pos))
+                    put("radius", 40.0)
+                })
+            })
+        }
+        val response = post(NEARBY_URL, key, BROWSE_FIELDS, body)
+        return GoogleParse.placeInfos(parseJsonObject(response) ?: return null).firstOrNull()
+    }
+
+    /**
+     * A place photo's image, at most 720 px wide, or null past today's
+     * [DoorConfig.GOOGLE_PHOTOS_PER_DAY] or on any trouble: a photo is never worth an error.
+     */
+    suspend fun photo(ref: PhotoRef): ByteArray? {
+        val key = DoorStore.settings.value.googleKey.trim().ifEmpty { return null }
+        if (!Quota.take(PHOTOS, DoorConfig.GOOGLE_PHOTOS_PER_DAY)) return null
+        return try {
+            val meta = client.request {
+                method = HttpMethod.Get
+                url("https://places.googleapis.com/v1/${ref.name}/media?maxWidthPx=720&maxHeightPx=480&skipHttpRedirect=true&key=" +
+                    java.net.URLEncoder.encode(key, "UTF-8"))
+            }
+            if (meta.status.value != 200) return null
+            val uri = parseJsonObject(meta.bodyAsText())?.str("photoUri") ?: return null
+            val image = client.request {
+                method = HttpMethod.Get
+                url(uri)
+            }
+            if (image.status.value != 200) null else image.body<ByteArray>()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
     }
 
     override suspend fun plan(request: PlanRequest): PlanResult {

@@ -1,5 +1,7 @@
 package tool.door.ui.map
 
+import tool.door.map.PlacedPoi
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.clipToBounds
@@ -104,6 +106,10 @@ fun LiveMap(
     modifier: Modifier = Modifier,
     google: Boolean = false,
     wheel: SharedFlow<Int>? = null,
+    /** Show shops, cafés and other places, for browsing. */
+    showPlaces: Boolean = false,
+    /** A tap on the map: where, and the place drawn there if one was. */
+    onTap: ((LatLon, PlacedPoi?) -> Unit)? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val colors = LightThemeTokens.colors
@@ -115,7 +121,8 @@ fun LiveMap(
     val googleVersion by GoogleTiles.version.collectAsState()
     val copyright by GoogleTiles.copyright.collectAsState()
     val googleProblem by GoogleTiles.problem.collectAsState()
-    val look = remember(palette) { GoogleTiles.look(palette) }
+    val look = remember(palette, showPlaces) { GoogleTiles.look(palette, places = showPlaces) }
+    val drawnPlaces = remember { arrayOf<List<PlacedPoi>>(emptyList()) }
     val tileSize = 256.0 * LocalDensity.current.density
     var size by remember { mutableStateOf(IntSize.Zero) }
 
@@ -207,6 +214,18 @@ fun LiveMap(
                     scaleX = grow
                     scaleY = grow
                 }
+                .pointerInput(onTap) {
+                    val handler = onTap ?: return@pointerInput
+                    detectTapGestures { at ->
+                        val cam = state.camera ?: return@detectTapGestures
+                        val vp = Viewport(size.width.toFloat(), size.height.toFloat(), size.width / 2f, size.height * target.anchorY)
+                        val (wx, wy) = MapMath.toWorld(cam, vp, at.x, at.y)
+                        val reach = 28f * density
+                        val hit = drawnPlaces[0].minByOrNull { (it.x - at.x) * (it.x - at.x) + (it.y - at.y) * (it.y - at.y) }
+                            ?.takeIf { (it.x - at.x) * (it.x - at.x) + (it.y - at.y) * (it.y - at.y) <= reach * reach }
+                        handler(LatLon(WebMercator.lat(wy), WebMercator.lon(wx)), hit)
+                    }
+                }
                 .pointerInput(Unit) {
                     detectTransformGestures { _, pan, zoom, _ ->
                         val cam = state.camera ?: return@detectTransformGestures
@@ -227,6 +246,7 @@ fun LiveMap(
             if (texts.size > 300) texts.clear()
             if (google) {
                 drawGoogleTiles(cam, vp, look)
+                drawnPlaces[0] = emptyList()
                 MapPainter.paint(ComposeMapCanvas(this, measurer, paths, texts), cam, vp, emptyList(), routes, drawn, palette, density)
                 return@Canvas
             }
@@ -244,7 +264,7 @@ fun LiveMap(
                     }
                 }
             }
-            MapPainter.paint(ComposeMapCanvas(this, measurer, paths, texts), cam, vp, tiles, routes, drawn, palette, density)
+            drawnPlaces[0] = MapPainter.paint(ComposeMapCanvas(this, measurer, paths, texts), cam, vp, tiles, routes, drawn, palette, density, places = showPlaces)
         }
         if (google) {
             Column(

@@ -66,8 +66,13 @@ data class MapPalette(
     val route: Long,
     val routeDone: Long,
     val accent: Long,
+    /** Search results on the Map screen: neon pink, the one bright color on the map. */
+    val pink: Long = PINK,
 ) {
     companion object {
+        /** Hot neon pink, like a city-at-night hologram. */
+        const val PINK = 0xFFFF2E93L
+
         /** Mixes [content] over [background]: how LightOS greys are made. */
         fun from(background: Long, content: Long): MapPalette {
             fun mix(a: Double) = blend(background, content, a)
@@ -100,7 +105,10 @@ enum class RouteStyle { WALK_AHEAD, RIDE_AHEAD, DONE }
 
 class RouteLine(val points: List<LatLon>, val style: RouteStyle)
 
-enum class MarkerKind { YOU, YOU_ESTIMATED, VEHICLE, STOP, DESTINATION }
+enum class MarkerKind { YOU, YOU_ESTIMATED, VEHICLE, STOP, DESTINATION, PLACE, PLACE_SELECTED }
+
+/** A place drawn on the map this frame, with where, so a tap can find it. */
+class PlacedPoi(val name: String, val kind: String, val pos: LatLon, val x: Float, val y: Float)
 
 class Marker(
     val pos: LatLon,
@@ -143,7 +151,8 @@ object MapPainter {
         markers: List<Marker>,
         palette: MapPalette,
         density: Float,
-    ) {
+        places: Boolean = false,
+    ): List<PlacedPoi> {
         val rotation = (-cam.bearing).toFloat()
         val zoomScale = 2.0.pow(cam.zoom - 17.0).toFloat()
         for (bucket in Bucket.entries) {
@@ -188,10 +197,56 @@ object MapPainter {
                 pad = 7f * density,
                 radius = 14f * density,
             )
-            labels(c, cam, vp, tiles, palette, density, keepClear)
+            val placed = labels(c, cam, vp, tiles, palette, density, keepClear)
+            if (places && cam.zoom >= 15.5) {
+                val pois = places(c, cam, vp, tiles, palette, density, keepClear, placed)
+                drawRoutes(c, projected, palette, density)
+                drawMarkers(c, cam, vp, markers, palette, density)
+                return pois
+            }
         }
         drawRoutes(c, projected, palette, density)
         drawMarkers(c, cam, vp, markers, palette, density)
+        return emptyList()
+    }
+
+    /**
+     * Shops, cafés and the like: a dot and the name beside it, most notable first, skipping any
+     * that would cover a street name, the route, a marker or each other.
+     */
+    private fun places(
+        c: MapCanvas, cam: Camera, vp: Viewport, tiles: List<Pair<TileKey, TileGeometry>>, p: MapPalette,
+        density: Float, keepClear: Obstacles, placed: MutableList<Box>,
+    ): List<PlacedPoi> {
+        val size = 10.5f * density
+        val out = ArrayList<PlacedPoi>()
+        val limit = if (cam.zoom >= 17.5) 28 else if (cam.zoom >= 16.5) 18 else 10
+        val all = tiles.flatMap { (key, g) -> g.pois.map { key to it to g.extent } }.sortedBy { it.first.second.rank }
+        val seen = HashSet<String>()
+        for ((pair, extent) in all) {
+            if (out.size >= limit) break
+            val (key, poi) = pair
+            val n = (1 shl key.z).toDouble()
+            val wx = key.x / n + poi.x / extent / n
+            val wy = key.y / n + poi.y / extent / n
+            val s = MapMath.toScreen(cam, vp, wx, wy)
+            val x = s[0]
+            val y = s[1]
+            if (x < 4 || y < 4 || x > c.width - 4 || y > c.height - 4) continue
+            if (!seen.add("${poi.name}|${(x / 40).toInt()}|${(y / 40).toInt()}")) continue
+            val w = c.textWidth(poi.name, size)
+            val dot = 3.2f * density
+            val gap = 4f * density
+            val box = Box(x - dot - 2 * density, y - size / 2 - 2 * density, x + dot + gap + w + 2 * density, y + size / 2 + 2 * density)
+            if (box.r > c.width - 2) continue
+            if (placed.any { it.hits(box) } || keepClear.hit(box)) continue
+            placed.add(box)
+            c.circle(x, y, dot + 1.2f * density, p.background)
+            c.circle(x, y, dot, p.label)
+            c.text(poi.name, x + dot + gap + w / 2, y, 0f, size, p.label, p.background)
+            out += PlacedPoi(poi.name, poi.kind, LatLon(WebMercator.lat(wy), WebMercator.lon(wx)), x, y)
+        }
+        return out
     }
 
     /** The route's segments that touch the screen, as x0,y0,x1,y1 runs: all a label must dodge. */
@@ -263,6 +318,8 @@ object MapPainter {
         val order = markers.sortedBy {
             when (it.kind) {
                 MarkerKind.STOP -> 0
+                MarkerKind.PLACE -> 1
+                MarkerKind.PLACE_SELECTED -> 2
                 MarkerKind.DESTINATION -> 1
                 MarkerKind.VEHICLE -> 2
                 MarkerKind.YOU_ESTIMATED -> 3
@@ -278,6 +335,18 @@ object MapPainter {
                 MarkerKind.STOP -> {
                     c.circle(x, y, 4.5f * density, p.background)
                     c.circle(x, y, 4.5f * density, p.route, stroke = 2f * density)
+                }
+                MarkerKind.PLACE -> {
+                    c.circle(x, y, 8f * density, p.background)
+                    c.circle(x, y, 6.5f * density, p.pink, stroke = 2.2f * density)
+                    c.circle(x, y, 2.8f * density, p.pink)
+                }
+                MarkerKind.PLACE_SELECTED -> {
+                    // A soft glow, then the solid pin.
+                    c.circle(x, y, 15f * density, (p.pink and 0x00FFFFFFL) or 0x40000000L)
+                    c.circle(x, y, 10f * density, p.background)
+                    c.circle(x, y, 8.5f * density, p.pink)
+                    c.circle(x, y, 3f * density, p.background)
                 }
                 MarkerKind.DESTINATION -> {
                     c.circle(x, y, 9f * density, p.background)
@@ -337,7 +406,7 @@ object MapPainter {
     private fun labels(
         c: MapCanvas, cam: Camera, vp: Viewport, tiles: List<Pair<TileKey, TileGeometry>>, p: MapPalette,
         density: Float, keepClear: Obstacles,
-    ) {
+    ): MutableList<Box> {
         val size = 12f * density
         val margin = 4f * density
         val placed = ArrayList<Box>()
@@ -366,6 +435,7 @@ object MapPainter {
                 break
             }
         }
+        return placed
     }
 
     /**

@@ -197,3 +197,23 @@ data class PlaceMatch(
     /** The line under the name: street and neighborhood, or "Station · Subway". */
     val detail: String,
 )
+
+/** A business or place to show on the Map screen and go to. */
+data class PlaceInfo(
+    val name: String,
+    /** "Café", "Pizza restaurant", "Pharmacy"… */
+    val kind: String?,
+    val address: String?,
+    val pos: LatLon,
+    val source: SourceKind,
+    val phone: String? = null,
+    /** Opening hours as OpenStreetMap writes them, like "Mo-Fr 08:00-18:00". */
+    val hours: String? = null,
+    /** Google's photo, fetched only when the place is opened. */
+    val photo: PhotoRef? = null,
+    /** Where the phone number and hours came from, when not the same as the place itself. */
+    val extraFrom: SourceKind? = null,
+)
+
+/** A Google photo's name, used to fetch it, and who took it, which Google asks to show. */
+data class PhotoRef(val name: String, val author: String?)

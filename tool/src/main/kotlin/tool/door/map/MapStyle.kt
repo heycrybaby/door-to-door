@@ -30,13 +30,25 @@ class LabelCandidate(
     val parts: List<FloatArray> = emptyList(),
 )
 
+/** A shop, café, school and so on, from the map's own data. Position in tile units. */
+class Poi(
+    val name: String,
+    /** OpenMapTiles class, like "restaurant", "cafe" or "grocery". */
+    val kind: String,
+    val x: Float,
+    val y: Float,
+    /** Lower is more notable; notable places show first when space is short. */
+    val rank: Int,
+)
+
 /** One tile reduced to what the map draws. Coordinates are tile units, 0 until [extent]. */
 class TileGeometry(
     val extent: Int,
     val buckets: Map<Bucket, List<FloatArray>>,
     val labels: List<LabelCandidate>,
+    val pois: List<Poi> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = buckets.values.all { it.isEmpty() } && labels.isEmpty()
+    val isEmpty: Boolean get() = buckets.values.all { it.isEmpty() } && labels.isEmpty() && pois.isEmpty()
 
     companion object {
         val EMPTY = TileGeometry(4096, emptyMap(), emptyList())
@@ -50,9 +62,9 @@ class TileGeometry(
 object MapStyle {
     /** Layers worth decoding; skipping the rest saves time on dense city tiles. */
     val LAYERS = setOf(
-        "water", "park", "landcover", "landuse", "building", "transportation", "transportation_name",
+        "water", "park", "landcover", "landuse", "building", "transportation", "transportation_name", "poi",
         // Mapbox Streets names, for the test fixtures.
-        "road", "road_label",
+        "road", "road_label", "poi_label",
     )
 
     private val PARKLIKE = setOf(
@@ -63,6 +75,7 @@ object MapStyle {
     fun build(layers: List<Mvt.Layer>): TileGeometry {
         val buckets = HashMap<Bucket, MutableList<FloatArray>>()
         val labels = ArrayList<LabelCandidate>()
+        val pois = ArrayList<Poi>()
         var extent = 4096
         fun add(b: Bucket, parts: List<FloatArray>) {
             buckets.getOrPut(b) { ArrayList() }.addAll(parts)
@@ -79,11 +92,25 @@ object MapStyle {
                     "building" -> if (f.type == Mvt.POLYGON && f.properties["hide_3d"] != true) add(Bucket.BUILDING, f.parts)
                     "transportation", "road" -> if (f.type == Mvt.LINE && !underground(f)) road(cls, f)?.let { add(it, f.parts) }
                     "transportation_name", "road_label" -> if (f.type == Mvt.LINE) label(f, cls)?.let(labels::add)
+                    "poi", "poi_label" -> if (f.type == Mvt.POINT) poi(f, cls ?: f.string("type") ?: f.string("maki"))?.let(pois::add)
                 }
             }
         }
         labels.sortWith(compareBy<LabelCandidate> { it.rank }.thenByDescending { it.room })
-        return TileGeometry(extent, buckets, labels.take(60))
+        pois.sortBy { it.rank }
+        return TileGeometry(extent, buckets, labels.take(60), pois.take(120))
+    }
+
+    /** Transit stations are already on the map; bus stops and entrances would only clutter it. */
+    private val SKIPPED_POIS = setOf("bus", "railway", "entrance", "ferry_terminal", "aerialway", "parking", "bicycle_parking")
+
+    private fun poi(f: Mvt.Feature, cls: String?): Poi? {
+        val name = (f.string("name:latin") ?: f.string("name_en") ?: f.string("name"))?.trim()
+        if (name.isNullOrEmpty() || cls == null || cls in SKIPPED_POIS) return null
+        val part = f.parts.firstOrNull() ?: return null
+        if (part.size < 2) return null
+        val rank = ((f.properties["rank"] ?: f.properties["localrank"] ?: f.properties["scalerank"]) as? Long)?.toInt() ?: 50
+        return Poi(name, f.string("subclass")?.takeIf { it != cls && it.isNotBlank() } ?: cls, part[0], part[1], rank)
     }
 
     private fun underground(f: Mvt.Feature): Boolean =

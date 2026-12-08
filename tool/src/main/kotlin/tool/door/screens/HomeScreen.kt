@@ -119,6 +119,7 @@ class HomeScreen(activity: SealedLightActivity) : DoorScreen<Unit, HomeViewModel
                     }
                 }
                 BigItem("Where to?", onClick = { search(SearchPurpose.DESTINATION) })
+                BigItem("Map", onClick = { navigateTo(::MapScreen, ::onBack) })
                 BigItem("Home", onClick = {
                     val place = home
                     if (place != null) planTo(place) else search(SearchPurpose.SET_HOME)

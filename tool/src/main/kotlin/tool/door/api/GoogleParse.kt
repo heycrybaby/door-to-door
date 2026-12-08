@@ -245,6 +245,27 @@ object GoogleParse {
             PlaceMatch(type = "PLACE", name = name, id = p.str("id"), pos = pos, detail = detail)
         }.orEmpty()
 
+    /** Places with the details the Map screen shows. */
+    fun placeInfos(o: JsonObject): List<PlaceInfo> =
+        o.arr("places")?.objects()?.mapNotNull { p ->
+            val pos = latLng(p.obj("location")) ?: return@mapNotNull null
+            val name = p.obj("displayName")?.str("text")?.takeIf { it.isNotBlank() }
+                ?: p.str("shortFormattedAddress") ?: return@mapNotNull null
+            val photo = p.arr("photos")?.objects()?.firstOrNull()?.let { ph ->
+                val ref = ph.str("name") ?: return@let null
+                val author = ph.arr("authorAttributions")?.objects()?.firstOrNull()?.str("displayName")
+                PhotoRef(ref, author)
+            }
+            PlaceInfo(
+                name = name,
+                kind = p.obj("primaryTypeDisplayName")?.str("text"),
+                address = (p.str("shortFormattedAddress") ?: p.str("formattedAddress"))?.takeIf { it.isNotBlank() && it != name },
+                pos = pos,
+                source = SourceKind.GOOGLE,
+                photo = photo,
+            )
+        }.orEmpty()
+
     /** Google's error message, if the body is one of its error objects. */
     fun errorMessage(body: String): String? =
         parseJsonObject(body)?.obj("error")?.str("message")?.takeIf { it.isNotBlank() }

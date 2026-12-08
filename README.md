@@ -23,6 +23,7 @@ original README is kept as `LIGHT_SDK_README.md`.
 | Route options | Each way there with times, lines and a LIVE tag where the agency publishes live times. EARLIER and LATER, a different start point, leave at or arrive by a time. "Compare with Google" (or Transitous) plans the same trip with the other source. |
 | Overview | A map of the whole route, each leg with its time, stops and live delay, service alerts. START. |
 | Trip | The live map and one instruction above it. On foot: the next turn and how far. On the platform: when the train comes and the ones after it. On board: stops left, the stop just passed and the next. The map follows you; LIST shows every turn or stop instead. |
+| Map | Browse around you with shops, cafés and other places on the map. Tap one for its kind, address, distance, hours and phone number (call it with one tap), then GO. Search by kind ("coffee", "pharmacy", "restaurants") or name. Search results show as neon pink pins. On Google, one color photo per place you open. |
 | Settings | Home and Work, where routes come from (Transitous or Google) and your Google key, walking speed, step-free routes, wake-up alert, buzzing, keeping the screen on, map direction, units, theme. |
 
 During a trip:
@@ -88,6 +89,19 @@ searches and 3,000 map tiles**. A month of that stays under Google's free monthl
 of the three. Those amounts are per billing account, so other use on the same account counts too.
 Settings shows today's counts. Tiles are fetched only while on screen, kept only as long as Google's
 cache headers allow (up to 30 MB), and the live refresh below is skipped when route searches run low.
+
+### Places on the Map screen
+
+- **Transitous mode:** places come from OpenStreetMap: the map tiles show them, and tapping one or
+  searching asks OpenStreetMap's public Overpass API, sending only a position and the words you
+  typed. Capped at 300 lookups a day out of courtesy.
+- **Google mode:** places come from Google (Text Search and Nearby Search, basic fields plus
+  photos, so the Pro tier), counted against the 100 daily place searches. Opening a place fetches
+  one photo, in color, capped at 30 a day to stay inside Google's free photo allowance. Ratings,
+  reviews and Google's phone numbers are left out: they're in Google's pricier tier.
+- **Phone numbers and hours on Google places** come from OpenStreetMap, matched on the phone by
+  name and distance. Only the spot you tapped, or the search words and area, go to OpenStreetMap;
+  nothing from Google is sent there or stored. They're labeled as OpenStreetMap's.
 
 ### What's different with Google
 
@@ -166,8 +180,8 @@ to plan those with one tap.
 
 ## Status
 
-Version 0.2.5: the walking map leans back on Google trips too, tuned for GPS that updates every few seconds, faster first location, a walking map that leans back like a navigation view, a smoother position pointer, direction from your movement and "turn around" warnings, on top of 0.2.0's Google option. Everything has been type-checked against the SDK, Compose
-and Ktor signatures, the routing, guidance, map, tile and Google parsing code is unit-tested (49
+Version 0.3.0: a Map screen to browse and search places, tap one for details and go; the walking map leans back on Google trips too, tuned for GPS that updates every few seconds, faster first location, a walking map that leans back like a navigation view, a smoother position pointer, direction from your movement and "turn around" warnings, on top of 0.2.0's Google option. Everything has been type-checked against the SDK, Compose
+and Ktor signatures, the routing, guidance, map, tile and Google parsing code is unit-tested (53
 tests, including every vector-tile test case from mapbox/mvt-fixtures and Google responses shaped
 as Google documents them), and it passes the SDK's build-time rules. It has not yet been built with
 Gradle or run on a Light Phone, and the Google code hasn't talked to Google yet, so expect a round of

@@ -155,7 +155,7 @@ object GoogleTiles {
     }
 
     /** Google's map in the same greys as the OpenStreetMap one, with shop and business pins off. */
-    fun look(p: MapPalette): Look {
+    fun look(p: MapPalette, places: Boolean = false): Look {
         val styles = buildJsonArray {
             rule(saturation = -100)
             rule(element = "geometry", color = p.background)
@@ -170,8 +170,10 @@ object GoogleTiles {
             rule("administrative", "geometry", visible = false)
             rule(element = "labels.text.fill", color = p.label)
             rule(element = "labels.text.stroke", color = p.background)
-            rule("poi", "labels", visible = false)
-            rule("poi.park", "labels.text", visible = true)
+            if (!places) {
+                rule("poi", "labels", visible = false)
+                rule("poi.park", "labels.text", visible = true)
+            }
             rule("road", "labels.icon", visible = false)
         }
         return Look("v1-" + styles.toString().hashCode().toUInt().toString(16), styles)

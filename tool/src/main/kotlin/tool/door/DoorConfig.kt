@@ -3,7 +3,7 @@ package tool.door
 /** Every tunable number in one place. Distances are meters, times are seconds unless named otherwise. */
 object DoorConfig {
     const val APP_NAME = "DoorToDoor"
-    const val VERSION = "0.2.5"
+    const val VERSION = "0.3.0"
 
     /**
      * Where the people running Transitous and the OSM US map tiles can reach whoever runs this copy.
@@ -71,6 +71,10 @@ object DoorConfig {
     const val GOOGLE_ROUTES_PER_DAY = 300
     const val GOOGLE_SEARCHES_PER_DAY = 100
     const val GOOGLE_TILES_PER_DAY = 3_000
+    const val GOOGLE_PHOTOS_PER_DAY = 30
+
+    /** Courtesy cap on OpenStreetMap place lookups (searches and taps on the map). */
+    const val OSM_LOOKUPS_PER_DAY = 300
 
     /** Google has no live train feed here: re-ask about the next ride at most this often. */
     const val GOOGLE_REFRESH_SECONDS = 90L

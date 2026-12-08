@@ -138,7 +138,8 @@ class SettingsScreen(activity: SealedLightActivity) : DoorScreen<Unit, SettingsV
                     LightText(
                         text = "Google today: ${Quota.used(Google.ROUTES)} of ${DoorConfig.GOOGLE_ROUTES_PER_DAY} route searches, " +
                             "${Quota.used(Google.SEARCHES)} of ${DoorConfig.GOOGLE_SEARCHES_PER_DAY} place searches, " +
-                            "${Quota.used(GoogleTiles.TILES)} of ${DoorConfig.GOOGLE_TILES_PER_DAY} map tiles",
+                            "${Quota.used(GoogleTiles.TILES)} of ${DoorConfig.GOOGLE_TILES_PER_DAY} map tiles, " +
+                            "${Quota.used(Google.PHOTOS)} of ${DoorConfig.GOOGLE_PHOTOS_PER_DAY} photos",
                         variant = LightTextVariant.Fine,
                         lighten = true,
                         modifier = Modifier.padding(bottom = 0.75f.gridUnitsAsDp()),
