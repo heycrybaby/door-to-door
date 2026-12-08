@@ -180,6 +180,13 @@ class SettingsScreen(activity: SealedLightActivity) : DoorScreen<Unit, SettingsV
                     subtitle = onOff(settings.keepScreenOn),
                     onClick = { DoorStore.updateSettings { it.copy(keepScreenOn = !it.keepScreenOn) } },
                 )
+                // LightOS keeps tools grey; BrightControl can show this one in color. Nothing here
+                // can tell whether it does, so this switch says so.
+                TwoLineRow(
+                    title = "Color accents",
+                    subtitle = if (settings.colorAccents) "On: pink search results. Set Door to Door to Color in BrightControl" else "Off",
+                    onClick = { DoorStore.updateSettings { it.copy(colorAccents = !it.colorAccents) } },
+                )
                 TwoLineRow(
                     title = "Map",
                     subtitle = when {

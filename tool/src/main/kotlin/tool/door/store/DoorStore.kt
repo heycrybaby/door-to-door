@@ -58,6 +58,8 @@ data class Settings(
     val dark: Boolean = true,
     /** Keep the screen lit while the trip screen shows, like a sat-nav. */
     val keepScreenOn: Boolean = true,
+    /** Neon pink result pins, for when BrightControl shows Door to Door in color. */
+    val colorAccents: Boolean = false,
     /** Who plans routes and draws the map: Transitous with OpenStreetMap, or Google. */
     val source: SourceKind = SourceKind.TRANSITOUS,
     /** The rider's own Google Maps Platform key. Stays in the tool's folder on the phone. */
@@ -115,6 +117,7 @@ object DoorStore {
                 northUp = o.bool("northUp") ?: false,
                 dark = o.bool("dark") ?: true,
                 keepScreenOn = o.bool("keepScreenOn") ?: true,
+                colorAccents = o.bool("colorAccents") ?: false,
                 source = SourceKind.entries.firstOrNull { it.name == o.str("source") } ?: SourceKind.TRANSITOUS,
                 googleKey = o.str("googleKey").orEmpty(),
             )
@@ -133,6 +136,7 @@ object DoorStore {
             put("northUp", s.northUp)
             put("dark", s.dark)
             put("keepScreenOn", s.keepScreenOn)
+            put("colorAccents", s.colorAccents)
             put("source", s.source.name)
             put("googleKey", s.googleKey)
         })

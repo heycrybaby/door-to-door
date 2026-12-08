@@ -108,12 +108,14 @@ fun LiveMap(
     wheel: SharedFlow<Int>? = null,
     /** Show shops, cafés and other places, for browsing. */
     showPlaces: Boolean = false,
+    /** Search results in neon pink, for when the screen shows color. */
+    accents: Boolean = false,
     /** A tap on the map: where, and the place drawn there if one was. */
     onTap: ((LatLon, PlacedPoi?) -> Unit)? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val colors = LightThemeTokens.colors
-    val palette = remember(colors) { MapPalette.from(argb(colors.background), argb(colors.content)) }
+    val palette = remember(colors, accents) { MapPalette.from(argb(colors.background), argb(colors.content)).copy(accents = accents) }
     val measurer = rememberTextMeasurer()
     val paths = remember { HashMap<String, Path>() }
     val texts = remember { HashMap<String, TextLayoutResult>() }

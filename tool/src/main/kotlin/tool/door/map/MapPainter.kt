@@ -53,6 +53,8 @@ interface MapCanvas {
 }
 
 data class MapPalette(
+    /** Search results in [pink] rather than ink, for when the screen shows color. */
+    val accents: Boolean = false,
     val background: Long,
     val water: Long,
     val park: Long,
@@ -344,15 +346,20 @@ object MapPainter {
                 // LightOS shows tools in black and white, so results stand out by being solid and
                 // numbered to match the list, not by color.
                 MarkerKind.PLACE -> {
+                    val fill = if (p.accents) p.pink else p.route
+                    val ink = if (p.accents) 0xFFFFFFFFL else p.background
                     c.circle(x, y, 11f * density, p.background)
-                    c.circle(x, y, 9.5f * density, p.route)
-                    m.label?.let { c.text(it, x, y, 0f, 11f * density, p.background, p.route) }
+                    c.circle(x, y, 9.5f * density, fill)
+                    m.label?.let { c.text(it, x, y, 0f, 11f * density, ink, fill) }
                 }
                 MarkerKind.PLACE_SELECTED -> {
+                    val fill = if (p.accents) p.pink else p.route
+                    val ink = if (p.accents) 0xFFFFFFFFL else p.background
+                    if (p.accents) c.circle(x, y, 22f * density, (p.pink and 0x00FFFFFFL) or 0x47000000L)
                     c.circle(x, y, 17f * density, p.background)
-                    c.circle(x, y, 15.5f * density, p.route, stroke = 2.5f * density)
-                    c.circle(x, y, 11.5f * density, p.route)
-                    m.label?.let { c.text(it, x, y, 0f, 12.5f * density, p.background, p.route) }
+                    c.circle(x, y, 15.5f * density, fill, stroke = 2.5f * density)
+                    c.circle(x, y, 11.5f * density, fill)
+                    m.label?.let { c.text(it, x, y, 0f, 12.5f * density, ink, fill) }
                 }
                 MarkerKind.DESTINATION -> {
                     c.circle(x, y, 9f * density, p.background)

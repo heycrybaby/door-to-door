@@ -103,6 +103,14 @@ cache headers allow (up to 30 MB), and the live refresh below is skipped when ro
   name and distance. Only the spot you tapped, or the search words and area, go to OpenStreetMap;
   nothing from Google is sent there or stored. They're labeled as OpenStreetMap's.
 
+### Color accents (optional)
+
+LightOS shows tools in black and white and only lifts that for its own camera and photos. If you
+use BrightControl (github.com/gi-os/BrightControl) and set Door to Door
+(`io.github.heycrybaby.doortodoor`) to Color in its per-app list, turn on Settings → Color accents:
+search results on the Map screen become neon pink pins, and Google place photos show in color.
+Door to Door can't tell whether color is on, so the switch is how you tell it.
+
 ### What's different with Google
 
 - **Stops on board are counted, not named.** Google says how many stops a ride makes but not which,
@@ -180,7 +188,7 @@ to plan those with one tap.
 
 ## Status
 
-Version 0.3.3: a Map screen to browse and search places, tap one for details and go; the walking map leans back on Google trips too, tuned for GPS that updates every few seconds, faster first location, a walking map that leans back like a navigation view, a smoother position pointer, direction from your movement and "turn around" warnings, on top of 0.2.0's Google option. Everything has been type-checked against the SDK, Compose
+Version 0.3.4: Color accents, a Map screen to browse and search places, tap one for details and go; the walking map leans back on Google trips too, tuned for GPS that updates every few seconds, faster first location, a walking map that leans back like a navigation view, a smoother position pointer, direction from your movement and "turn around" warnings, on top of 0.2.0's Google option. Everything has been type-checked against the SDK, Compose
 and Ktor signatures, the routing, guidance, map, tile and Google parsing code is unit-tested (53
 tests, including every vector-tile test case from mapbox/mvt-fixtures and Google responses shaped
 as Google documents them), and it passes the SDK's build-time rules. It has not yet been built with

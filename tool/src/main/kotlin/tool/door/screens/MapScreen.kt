@@ -296,6 +296,7 @@ class MapScreen(activity: SealedLightActivity) : DoorScreen<Back, MapViewModel>(
                 google = google,
                 wheel = if (results.isNotEmpty() && selected == null) null else viewModel.wheel,
                 showPlaces = true,
+                accents = settings.colorAccents,
                 onTap = onTap,
                 modifier = Modifier
                     .weight(1f)
