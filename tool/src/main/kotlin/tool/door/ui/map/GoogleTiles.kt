@@ -173,6 +173,10 @@ object GoogleTiles {
             if (!places) {
                 rule("poi", "labels", visible = false)
                 rule("poi.park", "labels.text", visible = true)
+            } else {
+                // Browsing: make sure Google's businesses and their names are drawn.
+                rule("poi", "labels", visible = true)
+                rule("poi.business", visible = true)
             }
             rule("road", "labels.icon", visible = false)
         }

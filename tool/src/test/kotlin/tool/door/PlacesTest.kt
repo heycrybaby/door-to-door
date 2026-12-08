@@ -75,7 +75,7 @@ class PlacesTest {
     @Test
     fun browsingGoogleShowsItsPlacesWhileTripsHideThem() {
         val palette = MapPalette.from(0xffffffffL, 0xff000000L)
-        fun hidesPoi(look: GoogleTiles.Look) = look.styles.toString().contains("\"featureType\":\"poi\",\"elementType\":\"labels\"")
+        fun hidesPoi(look: GoogleTiles.Look) = look.styles.toString().contains("\"featureType\":\"poi\",\"elementType\":\"labels\",\"stylers\":[{\"visibility\":\"off\"}]")
         assertTrue(hidesPoi(GoogleTiles.look(palette)))
         assertTrue(!hidesPoi(GoogleTiles.look(palette, places = true)))
         assertTrue(GoogleTiles.look(palette).id != GoogleTiles.look(palette, places = true).id)

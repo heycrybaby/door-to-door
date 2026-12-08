@@ -84,7 +84,8 @@ class MapViewModel : DoorViewModel<Back>() {
     private val _state = MutableStateFlow(UiState(source = Sources.chosenKind()))
     val state: StateFlow<UiState> = _state.asStateFlow()
     val settings = DoorStore.settings
-    val mapState = MapState(initialZoom = 17.0)
+    // Close enough to read shop names, far enough to see a few blocks.
+    val mapState = MapState(initialZoom = 16.5)
 
     /** Where to look before GPS answers: your last known spot, or LightOS's default place. */
     private val _fallback = MutableStateFlow<LatLon?>(null)
@@ -211,6 +212,11 @@ class MapViewModel : DoorViewModel<Back>() {
  * OpenStreetMap's, which often have phone numbers and hours.
  */
 class MapScreen(activity: SealedLightActivity) : DoorScreen<Back, MapViewModel>(activity) {
+    private companion object {
+        /** Quick searches under the map: label, then what's searched. */
+        val QUICK = listOf("Coffee" to "coffee", "Food" to "restaurants", "Bars" to "bars", "Grocery" to "grocery")
+    }
+
     override val viewModelClass: Class<MapViewModel> get() = MapViewModel::class.java
 
     override fun createViewModel() = MapViewModel()
@@ -322,10 +328,16 @@ class MapScreen(activity: SealedLightActivity) : DoorScreen<Back, MapViewModel>(
                     }
                     StatusText(if (state.source == SourceKind.GOOGLE) "Places: Google Maps" else "Places: © OpenStreetMap")
                 }
-                else -> StatusText(
-                    "Tap a place for details, or search for coffee, restaurants, a pharmacy…",
-                    modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()),
-                )
+                else -> Column(modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp())) {
+                    // One tap finds the usual things nearby, so there's always something to pick.
+                    ActionRow {
+                        QUICK.forEach { (label, query) -> TextAction(label, onClick = { viewModel.search(query) }) }
+                    }
+                    StatusText(
+                        if (google) "Or tap a place name on the map." else "Or tap a place on the map.",
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
