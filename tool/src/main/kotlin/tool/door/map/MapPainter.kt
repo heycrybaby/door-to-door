@@ -154,10 +154,12 @@ object MapPainter {
         palette: MapPalette,
         density: Float,
         places: Boolean = false,
+        /** False draws only places, routes and markers from [tiles], over someone else's map. */
+        basemap: Boolean = true,
     ): List<PlacedPoi> {
         val rotation = (-cam.bearing).toFloat()
         val zoomScale = 2.0.pow(cam.zoom - 17.0).toFloat()
-        for (bucket in Bucket.entries) {
+        for (bucket in if (basemap) Bucket.entries else emptyList()) {
             if (bucket == Bucket.BUILDING && cam.zoom < 15.5) continue
             if (bucket == Bucket.PATH && cam.zoom < 15.0) continue
             val lineWidth = if (bucket.polygon) 0f else (width(bucket) * zoomScale).coerceIn(0.6f, 14f) * density
@@ -199,7 +201,7 @@ object MapPainter {
                 pad = 7f * density,
                 radius = 14f * density,
             )
-            val placed = labels(c, cam, vp, tiles, palette, density, keepClear)
+            val placed = if (basemap) labels(c, cam, vp, tiles, palette, density, keepClear) else ArrayList()
             if (places && cam.zoom >= 15.5) {
                 val pois = places(c, cam, vp, tiles, palette, density, keepClear, placed)
                 drawRoutes(c, projected, palette, density)
@@ -237,14 +239,15 @@ object MapPainter {
             if (x < 4 || y < 4 || x > c.width - 4 || y > c.height - 4) continue
             if (!seen.add("${poi.name}|${(x / 40).toInt()}|${(y / 40).toInt()}")) continue
             val w = c.textWidth(poi.name, size)
-            val dot = 3.2f * density
+            val dot = 4.2f * density
             val gap = 4f * density
             val box = Box(x - dot - 2 * density, y - size / 2 - 2 * density, x + dot + gap + w + 2 * density, y + size / 2 + 2 * density)
             if (box.r > c.width - 2) continue
             if (placed.any { it.hits(box) } || keepClear.hit(box)) continue
             placed.add(box)
-            c.circle(x, y, dot + 1.2f * density, p.background)
-            c.circle(x, y, dot, p.label)
+            // Solid in the ink color with a clear ring, so it reads on any map underneath.
+            c.circle(x, y, dot + 1.6f * density, p.background)
+            c.circle(x, y, dot, p.route)
             c.text(poi.name, x + dot + gap + w / 2, y, 0f, size, p.label, p.background)
             out += PlacedPoi(poi.name, poi.kind, LatLon(WebMercator.lat(wy), WebMercator.lon(wx)), x, y)
         }

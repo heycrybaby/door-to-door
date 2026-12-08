@@ -95,7 +95,7 @@ cache headers allow (up to 30 MB), and the live refresh below is skipped when ro
 - **Transitous mode:** places come from OpenStreetMap: the map tiles show them, and tapping one or
   searching asks OpenStreetMap's public Overpass API, sending only a position and the words you
   typed. Capped at 300 lookups a day out of courtesy.
-- **Google mode:** places come from Google (Text Search and Nearby Search, basic fields plus
+- **Google mode:** the dots on Google's map are OpenStreetMap's (Google's own pins are hidden and its tiles leave many places out); tapping one asks Google about that spot. Places come from Google (Text Search and Nearby Search, basic fields plus
   photos, so the Pro tier), counted against the 100 daily place searches. Opening a place fetches
   one photo, in color, capped at 30 a day to stay inside Google's free photo allowance. Ratings,
   reviews and Google's phone numbers are left out: they're in Google's pricier tier.
@@ -180,7 +180,7 @@ to plan those with one tap.
 
 ## Status
 
-Version 0.3.2: a Map screen to browse and search places, tap one for details and go; the walking map leans back on Google trips too, tuned for GPS that updates every few seconds, faster first location, a walking map that leans back like a navigation view, a smoother position pointer, direction from your movement and "turn around" warnings, on top of 0.2.0's Google option. Everything has been type-checked against the SDK, Compose
+Version 0.3.3: a Map screen to browse and search places, tap one for details and go; the walking map leans back on Google trips too, tuned for GPS that updates every few seconds, faster first location, a walking map that leans back like a navigation view, a smoother position pointer, direction from your movement and "turn around" warnings, on top of 0.2.0's Google option. Everything has been type-checked against the SDK, Compose
 and Ktor signatures, the routing, guidance, map, tile and Google parsing code is unit-tested (53
 tests, including every vector-tile test case from mapbox/mvt-fixtures and Google responses shaped
 as Google documents them), and it passes the SDK's build-time rules. It has not yet been built with

@@ -121,7 +121,7 @@ fun LiveMap(
     val googleVersion by GoogleTiles.version.collectAsState()
     val copyright by GoogleTiles.copyright.collectAsState()
     val googleProblem by GoogleTiles.problem.collectAsState()
-    val look = remember(palette, showPlaces) { GoogleTiles.look(palette, places = showPlaces) }
+    val look = remember(palette) { GoogleTiles.look(palette) }
     val drawnPlaces = remember { arrayOf<List<PlacedPoi>>(emptyList()) }
     val tileSize = 256.0 * LocalDensity.current.density
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -244,27 +244,35 @@ fun LiveMap(
             val vp = Viewport(this.size.width, this.size.height, this.size.width / 2, this.size.height * target.anchorY)
             if (paths.size > 600) paths.clear()
             if (texts.size > 300) texts.clear()
-            if (google) {
-                drawGoogleTiles(cam, vp, look)
-                drawnPlaces[0] = emptyList()
-                MapPainter.paint(ComposeMapCanvas(this, measurer, paths, texts), cam, vp, emptyList(), routes, drawn, palette, density)
-                return@Canvas
-            }
-            val z = MapMath.tileZoom(cam.zoom, DoorConfig.TILE_MAX_ZOOM)
-            val tiles = ArrayList<Pair<TileKey, TileGeometry>>()
-            for (key in MapMath.visibleTiles(cam, vp, z)) {
-                val g = TileStore.peek(key)
-                if (g != null) {
-                    tiles.add(key to g)
-                } else {
-                    TileStore.request(key)
-                    if (key.z > 0) {
-                        val parent = TileKey(key.z - 1, key.x / 2, key.y / 2)
-                        TileStore.peek(parent)?.let { p -> if (tiles.none { it.first == parent }) tiles.add(0, parent to p) }
+            fun vectorTiles(): List<Pair<TileKey, TileGeometry>> {
+                val z = MapMath.tileZoom(cam.zoom, DoorConfig.TILE_MAX_ZOOM)
+                val tiles = ArrayList<Pair<TileKey, TileGeometry>>()
+                for (key in MapMath.visibleTiles(cam, vp, z)) {
+                    val g = TileStore.peek(key)
+                    if (g != null) {
+                        tiles.add(key to g)
+                    } else {
+                        TileStore.request(key)
+                        if (key.z > 0) {
+                            val parent = TileKey(key.z - 1, key.x / 2, key.y / 2)
+                            TileStore.peek(parent)?.let { p -> if (tiles.none { it.first == parent }) tiles.add(0, parent to p) }
+                        }
                     }
                 }
+                return tiles
             }
-            drawnPlaces[0] = MapPainter.paint(ComposeMapCanvas(this, measurer, paths, texts), cam, vp, tiles, routes, drawn, palette, density, places = showPlaces)
+            if (google) {
+                drawGoogleTiles(cam, vp, look)
+                // Google's own place pins are hidden and don't show every place, so when browsing,
+                // places are drawn as our own dots from OpenStreetMap, on top of Google's streets.
+                val overlay = if (showPlaces) vectorTiles() else emptyList()
+                drawnPlaces[0] = MapPainter.paint(
+                    ComposeMapCanvas(this, measurer, paths, texts), cam, vp, overlay, routes, drawn, palette, density,
+                    places = showPlaces, basemap = false,
+                )
+                return@Canvas
+            }
+            drawnPlaces[0] = MapPainter.paint(ComposeMapCanvas(this, measurer, paths, texts), cam, vp, vectorTiles(), routes, drawn, palette, density, places = showPlaces)
         }
         if (google) {
             Column(
@@ -285,7 +293,8 @@ fun LiveMap(
                 }
                 // Google asks for its name and the data credit, in full, on its map.
                 LightText(
-                    text = listOf("Google Maps", copyright).filter { it.isNotBlank() }.joinToString("  ·  "),
+                    text = (listOf("Google Maps", copyright) + if (showPlaces) listOf("Places © OpenStreetMap") else emptyList())
+                        .filter { it.isNotBlank() }.joinToString("  ·  "),
                     variant = LightTextVariant.Micro,
                     lighten = true,
                     maxLines = 2,

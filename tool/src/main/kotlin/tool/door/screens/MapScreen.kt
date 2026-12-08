@@ -152,20 +152,31 @@ class MapViewModel : DoorViewModel<Back>() {
         _state.update { it.copy(looking = true, message = null, source = source) }
         job = viewModelScope.launch {
             try {
-                val place = if (source == SourceKind.GOOGLE) {
-                    val google = Google.nearby(pos)
-                    if (google == null) {
-                        _state.update { it.copy(looking = false, message = "Google has no place right there. Tap closer to a name.") }
-                        return@launch
-                    }
-                    // Only the spot you tapped goes to OpenStreetMap.
-                    val extra = runCatching { Osm.around(pos, radius = 80) }.getOrDefault(emptyList())
-                    withExtras(google, extra)
-                } else {
-                    val p = poi ?: return@launch
+                // What OpenStreetMap knows about the dot you tapped, if you tapped one.
+                suspend fun osmPlace(p: PlacedPoi): PlaceInfo {
                     val nearby = runCatching { Osm.around(p.pos, radius = 60) }.getOrDefault(emptyList())
-                    Osm.match(p.name, p.pos, nearby)
+                    return Osm.match(p.name, p.pos, nearby)
                         ?: PlaceInfo(name = p.name, kind = p.kind.replace('_', ' ').replaceFirstChar { it.uppercase() }, address = null, pos = p.pos, source = SourceKind.TRANSITOUS)
+                }
+                val place = if (source == SourceKind.GOOGLE) {
+                    val google = Google.nearby(poi?.pos ?: pos)
+                    // The dots come from OpenStreetMap: if Google's nearest place isn't the one
+                    // on the dot, show the dot's own place rather than a neighbor.
+                    val same = google != null && (poi == null || Osm.match(poi.name, poi.pos, listOf(google)) != null)
+                    when {
+                        google != null && same -> {
+                            // Only the spot you tapped goes to OpenStreetMap.
+                            val extra = runCatching { Osm.around(poi?.pos ?: pos, radius = 80) }.getOrDefault(emptyList())
+                            withExtras(google, extra)
+                        }
+                        poi != null -> osmPlace(poi)
+                        else -> {
+                            _state.update { it.copy(looking = false, message = "Nothing listed right there. Tap a dot, or try a search.") }
+                            return@launch
+                        }
+                    }
+                } else {
+                    osmPlace(poi ?: return@launch)
                 }
                 _state.update { it.copy(looking = false) }
                 select(place)
@@ -334,7 +345,7 @@ class MapScreen(activity: SealedLightActivity) : DoorScreen<Back, MapViewModel>(
                         QUICK.forEach { (label, query) -> TextAction(label, onClick = { viewModel.search(query) }) }
                     }
                     StatusText(
-                        if (google) "Or tap a place name on the map." else "Or tap a place on the map.",
+                        "Or tap a place on the map.",
                         maxLines = 1,
                     )
                 }
