@@ -23,7 +23,7 @@ original README is kept as `LIGHT_SDK_README.md`.
 | Route options | Each way there with times, lines and a LIVE tag where the agency publishes live times. EARLIER and LATER, a different start point, leave at or arrive by a time. "Compare with Google" (or Transitous) plans the same trip with the other source. |
 | Overview | A map of the whole route, each leg with its time, stops and live delay, service alerts. START. |
 | Trip | The live map and one instruction above it. On foot: the next turn and how far. On the platform: when the train comes and the ones after it. On board: stops left, the stop just passed and the next. The map follows you; LIST shows every turn or stop instead. |
-| Map | Browse around you with shops, cafés and other places on the map. Tap one for its kind, address, distance, hours and phone number (call it with one tap), then GO. Search by kind ("coffee", "pharmacy", "restaurants") or name. Search results show as neon pink pins. On Google, one color photo per place you open. |
+| Map | Browse around you with shops, cafés and other places on the map. Tap one for its kind, address, distance, hours and phone number (call it with one tap), then GO. Search by kind ("coffee", "pharmacy", "restaurants") or name. Search results show as solid numbered pins that match the list. On Google, one photo per place you open (LightOS shows tools in black and white, so it appears in grey). |
 | Settings | Home and Work, where routes come from (Transitous or Google) and your Google key, walking speed, step-free routes, wake-up alert, buzzing, keeping the screen on, map direction, units, theme. |
 
 During a trip:
@@ -180,7 +180,7 @@ to plan those with one tap.
 
 ## Status
 
-Version 0.3.0: a Map screen to browse and search places, tap one for details and go; the walking map leans back on Google trips too, tuned for GPS that updates every few seconds, faster first location, a walking map that leans back like a navigation view, a smoother position pointer, direction from your movement and "turn around" warnings, on top of 0.2.0's Google option. Everything has been type-checked against the SDK, Compose
+Version 0.3.1: a Map screen to browse and search places, tap one for details and go; the walking map leans back on Google trips too, tuned for GPS that updates every few seconds, faster first location, a walking map that leans back like a navigation view, a smoother position pointer, direction from your movement and "turn around" warnings, on top of 0.2.0's Google option. Everything has been type-checked against the SDK, Compose
 and Ktor signatures, the routing, guidance, map, tile and Google parsing code is unit-tested (53
 tests, including every vector-tile test case from mapbox/mvt-fixtures and Google responses shaped
 as Google documents them), and it passes the SDK's build-time rules. It has not yet been built with

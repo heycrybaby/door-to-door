@@ -246,8 +246,13 @@ class MapScreen(activity: SealedLightActivity) : DoorScreen<Back, MapViewModel>(
         val results = state.results.orEmpty()
 
         val markers = buildList {
-            results.filter { it != selected }.forEach { add(Marker(it.pos, MarkerKind.PLACE)) }
-            selected?.let { add(Marker(it.pos, MarkerKind.PLACE_SELECTED)) }
+            results.forEachIndexed { i, place ->
+                if (place != selected) add(Marker(place.pos, MarkerKind.PLACE, label = "${i + 1}"))
+            }
+            selected?.let { sel ->
+                val n = results.indexOf(sel).takeIf { it >= 0 }?.let { "${it + 1}" }
+                add(Marker(sel.pos, MarkerKind.PLACE_SELECTED, label = n))
+            }
             fix?.let { add(Marker(it.pos, MarkerKind.YOU, accuracy = it.accuracy)) }
         }
         val target = when {
@@ -307,10 +312,10 @@ class MapScreen(activity: SealedLightActivity) : DoorScreen<Back, MapViewModel>(
                         .padding(horizontal = 1f.gridUnitsAsDp()),
                     scrollState = listScroll,
                 ) {
-                    results.forEach { place ->
+                    results.forEachIndexed { i, place ->
                         val away = you?.let { Words.distance(Geo.distance(it, place.pos), settings.metric) }
                         TwoLineRow(
-                            title = place.name,
+                            title = "${i + 1}  ${place.name}",
                             subtitle = listOfNotNull(place.kind, away).joinToString(" · "),
                             onClick = { viewModel.select(place) },
                         )

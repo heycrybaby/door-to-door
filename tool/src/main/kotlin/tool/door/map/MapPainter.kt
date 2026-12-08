@@ -117,6 +117,8 @@ class Marker(
     val heading: Double? = null,
     /** GPS accuracy in meters, drawn as a faint ring when it is wide. */
     val accuracy: Double? = null,
+    /** A short label inside the pin, like a search result's number. */
+    val label: String? = null,
 )
 
 /** Draws one frame of the map: tiles, street names, the route and the markers. */
@@ -336,17 +338,18 @@ object MapPainter {
                     c.circle(x, y, 4.5f * density, p.background)
                     c.circle(x, y, 4.5f * density, p.route, stroke = 2f * density)
                 }
+                // LightOS shows tools in black and white, so results stand out by being solid and
+                // numbered to match the list, not by color.
                 MarkerKind.PLACE -> {
-                    c.circle(x, y, 8f * density, p.background)
-                    c.circle(x, y, 6.5f * density, p.pink, stroke = 2.2f * density)
-                    c.circle(x, y, 2.8f * density, p.pink)
+                    c.circle(x, y, 11f * density, p.background)
+                    c.circle(x, y, 9.5f * density, p.route)
+                    m.label?.let { c.text(it, x, y, 0f, 11f * density, p.background, p.route) }
                 }
                 MarkerKind.PLACE_SELECTED -> {
-                    // A soft glow, then the solid pin.
-                    c.circle(x, y, 15f * density, (p.pink and 0x00FFFFFFL) or 0x40000000L)
-                    c.circle(x, y, 10f * density, p.background)
-                    c.circle(x, y, 8.5f * density, p.pink)
-                    c.circle(x, y, 3f * density, p.background)
+                    c.circle(x, y, 17f * density, p.background)
+                    c.circle(x, y, 15.5f * density, p.route, stroke = 2.5f * density)
+                    c.circle(x, y, 11.5f * density, p.route)
+                    m.label?.let { c.text(it, x, y, 0f, 12.5f * density, p.background, p.route) }
                 }
                 MarkerKind.DESTINATION -> {
                     c.circle(x, y, 9f * density, p.background)
