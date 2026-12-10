@@ -256,4 +256,19 @@ class GoogleTest {
         val features = rules.mapNotNull { it["featureType"]?.jsonPrimitive?.content }.toSet()
         assertTrue(setOf("road", "water", "transit.line", "poi").all { it in features })
     }
+
+    @Test
+    fun aMapThatTurnsHasNoWordsPaintedIn() {
+        val p = MapPalette.from(0xffffffffL, 0xff000000L)
+        val named = GoogleTiles.look(p)
+        val bare = GoogleTiles.look(p, names = false)
+        // A different look, cached apart from the named one.
+        assertTrue(named.id != bare.id)
+        // The last rule wins: every label off.
+        val last = bare.styles.last().jsonObject
+        assertEquals(null, last["featureType"])
+        assertEquals("labels", last["elementType"]!!.jsonPrimitive.content)
+        assertEquals("off", last["stylers"]!!.jsonArray.single().jsonObject["visibility"]!!.jsonPrimitive.content)
+        assertTrue(named.styles.none { r -> r.jsonObject["featureType"] == null && r.jsonObject["elementType"]?.jsonPrimitive?.content == "labels" })
+    }
 }

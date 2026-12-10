@@ -112,6 +112,11 @@ fun LiveMap(
     accents: Boolean = false,
     /** A tap on the map: where, and the place drawn there if one was. */
     onTap: ((LatLon, PlacedPoi?) -> Unit)? = null,
+    /**
+     * On Google's map, draw the street names ourselves (from OpenStreetMap) so they stay upright
+     * when the map turns. While OpenStreetMap's tiles aren't loading, Google's own names come back.
+     */
+    ownNames: Boolean = false,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val colors = LightThemeTokens.colors
@@ -124,6 +129,9 @@ fun LiveMap(
     val copyright by GoogleTiles.copyright.collectAsState()
     val googleProblem by GoogleTiles.problem.collectAsState()
     val look = remember(palette) { GoogleTiles.look(palette) }
+    val bareLook = remember(palette) { GoogleTiles.look(palette, names = false) }
+    val tileTrouble by TileStore.trouble.collectAsState()
+    val drawNames = google && ownNames && !tileTrouble
     val drawnPlaces = remember { arrayOf<List<PlacedPoi>>(emptyList()) }
     val tileSize = 256.0 * LocalDensity.current.density
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -264,13 +272,15 @@ fun LiveMap(
                 return tiles
             }
             if (google) {
-                drawGoogleTiles(cam, vp, look)
+                drawGoogleTiles(cam, vp, if (drawNames) bareLook else look)
                 // Google's own place pins are hidden and don't show every place, so when browsing,
                 // places are drawn as our own dots from OpenStreetMap, on top of Google's streets.
-                val overlay = if (showPlaces) vectorTiles() else emptyList()
+                // On a turning trip map, so are the street names. (Asking for OpenStreetMap's tiles
+                // even while falling back is how the tool notices they're loading again.)
+                val overlay = if (showPlaces || (ownNames && google)) vectorTiles() else emptyList()
                 drawnPlaces[0] = MapPainter.paint(
                     ComposeMapCanvas(this, measurer, paths, texts), cam, vp, overlay, routes, drawn, palette, density,
-                    places = showPlaces, basemap = false,
+                    places = showPlaces, basemap = false, names = drawNames,
                 )
                 return@Canvas
             }
@@ -295,7 +305,11 @@ fun LiveMap(
                 }
                 // Google asks for its name and the data credit, in full, on its map.
                 LightText(
-                    text = (listOf("Google Maps", copyright) + if (showPlaces) listOf("Places © OpenStreetMap") else emptyList())
+                    text = (
+                        listOf("Google Maps", copyright) +
+                            (if (showPlaces) listOf("Places © OpenStreetMap") else emptyList()) +
+                            (if (drawNames && !showPlaces) listOf("Names © OpenStreetMap") else emptyList())
+                        )
                         .filter { it.isNotBlank() }.joinToString("  ·  "),
                     variant = LightTextVariant.Micro,
                     lighten = true,

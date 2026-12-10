@@ -33,6 +33,7 @@ object TileStore {
     private const val DISK_BYTES = 40L * 1024 * 1024
     private const val FRESH_MS = 24L * 60 * 60 * 1000
     private const val RETRY_MS = 30_000L
+    private const val TROUBLE_AFTER = 3
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val permits = Semaphore(2)
@@ -51,6 +52,15 @@ object TileStore {
 
     /** Goes up each time a tile arrives, so the map knows to draw again. */
     val version: StateFlow<Int> = _version.asStateFlow()
+
+    private var failuresInRow = 0
+    private val _trouble = MutableStateFlow(false)
+
+    /**
+     * The tile server isn't answering (several failures in a row, or it asked us to wait). Google
+     * trips then go back to Google's own street names, which need the map north up.
+     */
+    val trouble: StateFlow<Boolean> = _trouble.asStateFlow()
 
     private val client: HttpClient by lazy {
         HttpClient(OkHttp) {
@@ -94,9 +104,12 @@ object TileStore {
                 if (geometry != null) {
                     memory[key] = geometry
                     failedAt.remove(key)
+                    failuresInRow = 0
                 } else {
                     failedAt[key] = System.currentTimeMillis()
+                    failuresInRow++
                 }
+                _trouble.value = failuresInRow >= TROUBLE_AFTER || System.currentTimeMillis() < pausedUntil
             }
             if (geometry != null) _version.value = _version.value + 1
         }

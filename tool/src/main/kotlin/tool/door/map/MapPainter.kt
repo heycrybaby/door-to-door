@@ -158,6 +158,8 @@ object MapPainter {
         places: Boolean = false,
         /** False draws only places, routes and markers from [tiles], over someone else's map. */
         basemap: Boolean = true,
+        /** Street names from [tiles]; over someone else's map, to keep them upright as it turns. */
+        names: Boolean = basemap,
     ): List<PlacedPoi> {
         val rotation = (-cam.bearing).toFloat()
         val zoomScale = 2.0.pow(cam.zoom - 17.0).toFloat()
@@ -203,7 +205,7 @@ object MapPainter {
                 pad = 7f * density,
                 radius = 14f * density,
             )
-            val placed = if (basemap) labels(c, cam, vp, tiles, palette, density, keepClear) else ArrayList()
+            val placed = if (names) labels(c, cam, vp, tiles, palette, density, keepClear) else ArrayList()
             if (places && cam.zoom >= 15.5) {
                 val pois = places(c, cam, vp, tiles, palette, density, keepClear, placed)
                 drawRoutes(c, projected, palette, density)

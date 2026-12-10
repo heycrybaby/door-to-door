@@ -154,8 +154,12 @@ object GoogleTiles {
         scope.launch { trimDisk(d) }
     }
 
-    /** Google's map in the same greys as the OpenStreetMap one, with shop and business pins off. */
-    fun look(p: MapPalette, places: Boolean = false): Look {
+    /**
+     * Google's map in the same greys as the OpenStreetMap one, with shop and business pins off.
+     * Without [names], no words at all: the tool draws upright street names over it, so the map
+     * can turn the way you're going without turning the names on their side.
+     */
+    fun look(p: MapPalette, places: Boolean = false, names: Boolean = true): Look {
         val styles = buildJsonArray {
             rule(saturation = -100)
             rule(element = "geometry", color = p.background)
@@ -179,6 +183,7 @@ object GoogleTiles {
                 rule("poi.business", visible = true)
             }
             rule("road", "labels.icon", visible = false)
+            if (!names) rule(element = "labels", visible = false)
         }
         return Look("v1-" + styles.toString().hashCode().toUInt().toString(16), styles)
     }

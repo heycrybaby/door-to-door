@@ -131,8 +131,11 @@ Door to Door can't tell whether color is on, so the switch is how you tell it.
 - **Live times:** Google folds live data into its times where it has it, but doesn't say when. From
   15 minutes before your train leaves, the tool asks Google again every 90 seconds for that line from
   that stop, and shows the new time and the next few trains.
-- **The map stays north up**, because the street names are part of Google's pictures and would turn
-  upside down. Your arrow still shows which way you're going.
+- **The trip map turns with you** like the Transitous one. Google's street names are painted into
+  its pictures and would turn on their side, so on a trip the tool asks Google for its map without
+  any words and draws its own upright street names from OpenStreetMap ("Names © OpenStreetMap" in
+  the credit). If OpenStreetMap's tiles stop loading, Google's own names come back and the map goes
+  north up until they load again. With North up on, it's Google's map with Google's names.
 - **No service alerts and no step-free routing** from Google. Step-free stays a Transitous feature.
 
 ## Setup
@@ -205,9 +208,9 @@ to plan those with one tap.
 
 ## Status
 
-Version 0.3.5: the ride follows the train you actually get on, and on the NYC subway the map
+Version 0.3.6: Google trip maps turn with you, with upright street names. 0.3.5: the ride follows the train you actually get on, and on the NYC subway the map
 follows that train from the MTA's own live feed. 0.3.4: Color accents, a Map screen to browse and search places, tap one for details and go; the walking map leans back on Google trips too, tuned for GPS that updates every few seconds, faster first location, a walking map that leans back like a navigation view, a smoother position pointer, direction from your movement and "turn around" warnings, on top of 0.2.0's Google option. Everything has been type-checked against the SDK, Compose
-and Ktor signatures, the routing, guidance, map, tile and Google parsing code is unit-tested (63
+and Ktor signatures, the routing, guidance, map, tile and Google parsing code is unit-tested (64
 tests, including every vector-tile test case from mapbox/mvt-fixtures and Google responses shaped
 as Google documents them), and it passes the SDK's build-time rules. It has not yet been built with
 Gradle or run on a Light Phone, and the Google code hasn't talked to Google yet, so expect a round of

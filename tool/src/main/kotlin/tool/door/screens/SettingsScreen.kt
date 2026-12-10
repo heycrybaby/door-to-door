@@ -191,7 +191,6 @@ class SettingsScreen(activity: SealedLightActivity) : DoorScreen<Unit, SettingsV
                     title = "Map",
                     subtitle = when {
                         settings.northUp -> "North up"
-                        settings.source == SourceKind.GOOGLE -> "Turns with you; Google's map stays north up"
                         else -> "Turns with you"
                     },
                     onClick = { DoorStore.updateSettings { it.copy(northUp = !it.northUp) } },

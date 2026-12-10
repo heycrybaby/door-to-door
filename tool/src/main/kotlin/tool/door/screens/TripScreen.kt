@@ -52,6 +52,7 @@ import tool.door.DoorConfig
 import tool.door.DoorAlerts
 import tool.door.api.SourceKind
 import tool.door.location.LocationFeed
+import tool.door.map.TileStore
 import tool.door.store.DoorStore
 import tool.door.store.Settings
 import tool.door.text.Words
@@ -183,6 +184,7 @@ class TripScreen(activity: SealedLightActivity) : DoorScreen<Unit, TripViewModel
         val confirmEnd by viewModel.confirmEnd.collectAsState()
         val shown by viewModel.shown.collectAsState()
         val locationStatus by LocationFeed.status.collectAsState()
+        val tileTrouble by TileStore.trouble.collectAsState()
         val locationLauncher = rememberPermissionRequestLauncher(Manifest.permission.ACCESS_FINE_LOCATION)
         val notificationLauncher = rememberPermissionRequestLauncher(Manifest.permission.POST_NOTIFICATIONS)
         val notifications = lightContext.notifications
@@ -226,9 +228,10 @@ class TripScreen(activity: SealedLightActivity) : DoorScreen<Unit, TripViewModel
         val walk = if (phase == Phase.WALK) Views.walk(engine, s.progress, s.now, s.fix, s.destination.name) else null
         val wait = if (phase == Phase.WAIT) Views.wait(engine, s.progress, s.departures) else null
         val ride = if (phase == Phase.RIDE) Views.ride(engine, s.progress, s.now, s.train) else null
-        // Google's map is pictures with the street names in them: turning it would turn the names.
+        // Google's map comes as pictures with the names painted in, so to turn it the tool asks for
+        // it without names and draws its own, upright. If those can't load, it's north up again.
         val google = s.itinerary.source == SourceKind.GOOGLE
-        val scene = TripScene.build(s, engine, settings.northUp || google, viewModel.lastBearing)
+        val scene = TripScene.build(s, engine, settings.northUp || (google && tileTrouble), viewModel.lastBearing)
         SideEffect { viewModel.lastBearing = scene.target.bearing }
         val scroll = rememberScrollState()
         if (showList) WheelScroll(viewModel.wheel, scroll)
@@ -273,6 +276,7 @@ class TripScreen(activity: SealedLightActivity) : DoorScreen<Unit, TripViewModel
                             markers = scene.markers,
                             state = viewModel.mapState,
                             google = google,
+                            ownNames = google && !settings.northUp,
                             wheel = viewModel.wheel,
                             modifier = Modifier
                                 .weight(1f)
