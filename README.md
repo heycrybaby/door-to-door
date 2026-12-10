@@ -106,14 +106,19 @@ cache headers allow (up to 30 MB), and the live refresh below is skipped when ro
 
 - **Transitous mode:** places come from OpenStreetMap: the map tiles show them, and tapping one or
   searching asks OpenStreetMap's public Overpass API, sending only a position and the words you
-  typed. Capped at 300 lookups a day out of courtesy.
+  typed. Capped at 300 lookups a day out of courtesy. Searches answer first from the places in the
+  map tiles around you (within 800 m, found on the phone), then Overpass fills in addresses, phone
+  numbers and hours and adds places a little farther out, without renumbering what's listed.
 - **Google mode:** the dots on Google's map are OpenStreetMap's (Google's own pins are hidden and its tiles leave many places out); tapping one asks Google about that spot. Places come from Google (Text Search and Nearby Search, basic fields plus
   photos, so the Pro tier), counted against the 100 daily place searches. Opening a place fetches
   one photo, in color, capped at 30 a day to stay inside Google's free photo allowance. Ratings,
   reviews and Google's phone numbers are left out: they're in Google's pricier tier.
 - **Phone numbers and hours on Google places** come from OpenStreetMap, matched on the phone by
   name and distance. Only the spot you tapped, or the search words and area, go to OpenStreetMap;
-  nothing from Google is sent there or stored. They're labeled as OpenStreetMap's.
+  nothing from Google is sent there or stored. They're labeled as OpenStreetMap's. Google's results
+  show as soon as Google answers; the phone numbers and hours appear when OpenStreetMap does.
+- **Picking a result:** a tap within about 44 dp of a numbered pin picks the nearest pin. While
+  results are up, a tap on empty map does nothing, so a near-miss never opens a neighbor.
 
 ### Color accents (optional)
 
@@ -208,9 +213,9 @@ to plan those with one tap.
 
 ## Status
 
-Version 0.3.6: Google trip maps turn with you, with upright street names. 0.3.5: the ride follows the train you actually get on, and on the NYC subway the map
+Version 0.3.7: Map searches show results right away, and taps pick the pin you meant. 0.3.6: Google trip maps turn with you, with upright street names. 0.3.5: the ride follows the train you actually get on, and on the NYC subway the map
 follows that train from the MTA's own live feed. 0.3.4: Color accents, a Map screen to browse and search places, tap one for details and go; the walking map leans back on Google trips too, tuned for GPS that updates every few seconds, faster first location, a walking map that leans back like a navigation view, a smoother position pointer, direction from your movement and "turn around" warnings, on top of 0.2.0's Google option. Everything has been type-checked against the SDK, Compose
-and Ktor signatures, the routing, guidance, map, tile and Google parsing code is unit-tested (64
+and Ktor signatures, the routing, guidance, map, tile and Google parsing code is unit-tested (72
 tests, including every vector-tile test case from mapbox/mvt-fixtures and Google responses shaped
 as Google documents them), and it passes the SDK's build-time rules. It has not yet been built with
 Gradle or run on a Light Phone, and the Google code hasn't talked to Google yet, so expect a round of

@@ -46,7 +46,10 @@ class TileGeometry(
     val extent: Int,
     val buckets: Map<Bucket, List<FloatArray>>,
     val labels: List<LabelCandidate>,
+    /** The most notable places, which are all the map ever has room to draw. */
     val pois: List<Poi> = emptyList(),
+    /** Every named place in the tile, most notable first, for searching nearby without the network. */
+    val places: List<Poi> = pois,
 ) {
     val isEmpty: Boolean get() = buckets.values.all { it.isEmpty() } && labels.isEmpty() && pois.isEmpty()
 
@@ -98,7 +101,7 @@ object MapStyle {
         }
         labels.sortWith(compareBy<LabelCandidate> { it.rank }.thenByDescending { it.room })
         pois.sortBy { it.rank }
-        return TileGeometry(extent, buckets, labels.take(60), pois.take(120))
+        return TileGeometry(extent, buckets, labels.take(60), pois.take(120), places = pois)
     }
 
     /** Transit stations are already on the map; bus stops and entrances would only clutter it. */

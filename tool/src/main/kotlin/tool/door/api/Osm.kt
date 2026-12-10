@@ -43,32 +43,50 @@ object Osm {
         }
     }
 
+    /** A kind of place: the everyday words for it, and how OpenStreetMap tags it. */
+    private class Kind(val words: Set<String>, val key: String, val values: Set<String>) {
+        val filter: String
+            get() = if (values.size == 1) """["$key"="${values.first()}"]""" else """["$key"~"^(${values.joinToString("|")})$"]"""
+    }
+
     /** Everyday words for kinds of places, as OpenStreetMap tags them. */
-    private val KINDS: List<Pair<Set<String>, String>> = listOf(
-        setOf("restaurant", "restaurants", "food", "dinner", "lunch", "eat") to """["amenity"~"^(restaurant|fast_food|food_court)$"]""",
-        setOf("coffee", "cafe", "cafes", "café", "cafés", "espresso") to """["amenity"="cafe"]""",
-        setOf("bar", "bars", "pub", "pubs", "drinks", "beer", "cocktails") to """["amenity"~"^(bar|pub|biergarten)$"]""",
-        setOf("pharmacy", "pharmacies", "drugstore", "chemist") to """["amenity"="pharmacy"]""",
-        setOf("grocery", "groceries", "supermarket", "market", "bodega", "deli") to """["shop"~"^(supermarket|convenience|greengrocer|deli|grocery)$"]""",
-        setOf("bakery", "bakeries", "bread") to """["shop"="bakery"]""",
-        setOf("atm", "cash") to """["amenity"="atm"]""",
-        setOf("bank", "banks") to """["amenity"="bank"]""",
-        setOf("gym", "gyms", "fitness") to """["leisure"="fitness_centre"]""",
-        setOf("laundry", "laundromat", "dry cleaner", "dry cleaning") to """["shop"~"^(laundry|dry_cleaning)$"]""",
-        setOf("hardware") to """["shop"~"^(hardware|doityourself)$"]""",
-        setOf("bookstore", "books", "bookshop") to """["shop"="books"]""",
-        setOf("ice cream", "gelato") to """["amenity"="ice_cream"]""",
-        setOf("park", "parks") to """["leisure"="park"]""",
-        setOf("library", "libraries") to """["amenity"="library"]""",
-        setOf("post office", "post") to """["amenity"="post_office"]""",
-        setOf("hospital", "urgent care", "doctor") to """["amenity"~"^(hospital|clinic|doctors)$"]""",
+    private val KINDS: List<Kind> = listOf(
+        Kind(setOf("restaurant", "restaurants", "food", "dinner", "lunch", "eat"), "amenity", setOf("restaurant", "fast_food", "food_court")),
+        Kind(setOf("coffee", "cafe", "cafes", "café", "cafés", "espresso"), "amenity", setOf("cafe")),
+        Kind(setOf("bar", "bars", "pub", "pubs", "drinks", "beer", "cocktails"), "amenity", setOf("bar", "pub", "biergarten")),
+        Kind(setOf("pharmacy", "pharmacies", "drugstore", "chemist"), "amenity", setOf("pharmacy")),
+        Kind(setOf("grocery", "groceries", "supermarket", "market", "bodega", "deli"), "shop", setOf("supermarket", "convenience", "greengrocer", "deli", "grocery")),
+        Kind(setOf("bakery", "bakeries", "bread"), "shop", setOf("bakery")),
+        Kind(setOf("atm", "cash"), "amenity", setOf("atm")),
+        Kind(setOf("bank", "banks"), "amenity", setOf("bank")),
+        Kind(setOf("gym", "gyms", "fitness"), "leisure", setOf("fitness_centre")),
+        Kind(setOf("laundry", "laundromat", "dry cleaner", "dry cleaning"), "shop", setOf("laundry", "dry_cleaning")),
+        Kind(setOf("hardware"), "shop", setOf("hardware", "doityourself")),
+        Kind(setOf("bookstore", "books", "bookshop"), "shop", setOf("books")),
+        Kind(setOf("ice cream", "gelato"), "amenity", setOf("ice_cream")),
+        Kind(setOf("park", "parks"), "leisure", setOf("park")),
+        Kind(setOf("library", "libraries"), "amenity", setOf("library")),
+        Kind(setOf("post office", "post"), "amenity", setOf("post_office")),
+        Kind(setOf("hospital", "urgent care", "doctor"), "amenity", setOf("hospital", "clinic", "doctors")),
     )
+
+    private fun kindFor(query: String): Kind? {
+        val q = query.trim().lowercase(Locale.US)
+        return KINDS.firstOrNull { q in it.words }
+    }
+
+    /**
+     * The OpenStreetMap tag values a search for [query] means, like "restaurant" and "fast_food"
+     * for "food", or null when it's a name rather than a kind. The map's own places use the same
+     * values, so the phone can search them too.
+     */
+    fun kindValues(query: String): Set<String>? = kindFor(query)?.values
 
     /** Places matching [query] (a kind like "coffee", or part of a name) within [radius] meters, nearest first. */
     suspend fun search(query: String, center: LatLon, radius: Int = 1500, limit: Int = 30): List<PlaceInfo> {
         val q = query.trim().lowercase(Locale.US)
         val around = "(around:$radius,${center.lat},${center.lon})"
-        val filter = KINDS.firstOrNull { (words, _) -> q in words }?.second
+        val filter = kindFor(q)?.filter
         val body = if (filter != null) {
             "nwr$around$filter[name];"
         } else {
@@ -115,6 +133,37 @@ object Osm {
         if (shorter.isEmpty()) return 0.0
         return shorter.count { it in wa && it in wb }.toDouble() / shorter.size
     }
+
+    /**
+     * A place from the map tiles, filled in with what OpenStreetMap's place search knows about it
+     * (address, phone, hours, cuisine). Stays where the map put it, so its pin doesn't jump.
+     */
+    fun fillIn(place: PlaceInfo, found: List<PlaceInfo>): PlaceInfo {
+        val m = match(place.name, place.pos, found) ?: return place
+        return place.copy(kind = m.kind ?: place.kind, address = m.address ?: place.address, phone = m.phone, hours = m.hours)
+    }
+
+    /**
+     * Places already shown from the map tiles, filled in from the place search's [found], then
+     * anything the search found that the tiles didn't, farther ones last, up to [limit]. What's
+     * already listed keeps its number.
+     */
+    fun merge(shown: List<PlaceInfo>, found: List<PlaceInfo>, center: LatLon, limit: Int): List<PlaceInfo> {
+        val filled = shown.map { fillIn(it, found) }
+        val used = shown.mapNotNull { match(it.name, it.pos, found) }.toSet()
+        val more = found.filter { it !in used && match(it.name, it.pos, shown) == null }.sortedBy { Geo.distance(it.pos, center) }
+        return (filled + more).take(maxOf(limit, shown.size))
+    }
+
+    /** A Google place with OpenStreetMap's phone number and hours for the same place, if it has them. */
+    fun extras(google: PlaceInfo, osm: List<PlaceInfo>): PlaceInfo {
+        val match = match(google.name, google.pos, osm) ?: return google
+        if (match.phone == null && match.hours == null) return google
+        return google.copy(phone = match.phone, hours = match.hours, extraFrom = SourceKind.TRANSITOUS)
+    }
+
+    /** "fast_food" → "Fast food", for places from the map tiles. */
+    fun kindLabel(tag: String): String = pretty(tag)
 
     private suspend fun run(ql: String): List<PlaceInfo> {
         if (!Quota.take(LOOKUPS, DoorConfig.OSM_LOOKUPS_PER_DAY)) {

@@ -31,6 +31,7 @@ import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +39,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import tool.door.DoorConfig
 import tool.door.api.Google
 import tool.door.api.LatLon
 import tool.door.api.Osm
@@ -52,6 +55,8 @@ import tool.door.map.Marker
 import tool.door.map.MarkerKind
 import tool.door.map.PlacedPoi
 import tool.door.map.WebMercator
+import tool.door.map.TilePlaces
+import tool.door.map.TileStore
 import tool.door.store.DoorStore
 import tool.door.store.Place
 import tool.door.text.Words
@@ -71,6 +76,8 @@ class MapViewModel : DoorViewModel<Back>() {
     data class UiState(
         val query: String = "",
         val searching: Boolean = false,
+        /** Results are up, and OpenStreetMap's place search is still adding phone numbers and hours. */
+        val filling: Boolean = false,
         val results: List<PlaceInfo>? = null,
         val selected: PlaceInfo? = null,
         val looking: Boolean = false,
@@ -102,6 +109,7 @@ class MapViewModel : DoorViewModel<Back>() {
     }
 
     private var job: Job? = null
+    private var lookJob: Job? = null
     private var photoJob: Job? = null
 
     /** Where to search: the middle of the map if you've moved it, else where you are. */
@@ -115,6 +123,7 @@ class MapViewModel : DoorViewModel<Back>() {
         val query = text.trim()
         if (query.isEmpty()) return
         job?.cancel()
+        lookJob?.cancel()
         val source = Sources.chosenKind()
         _state.value = UiState(query = query, searching = true, source = source)
         job = viewModelScope.launch {
@@ -124,33 +133,80 @@ class MapViewModel : DoorViewModel<Back>() {
                 return@launch
             }
             try {
-                val results = if (source == SourceKind.GOOGLE) {
+                if (source == SourceKind.GOOGLE) {
                     // OpenStreetMap is asked about the same words near the same spot, so phone
-                    // numbers and hours can be matched up here on the phone.
-                    val osm = async { runCatching { Osm.search(query, near, radius = 2_000, limit = 80) }.getOrDefault(emptyList()) }
-                    val google = Google.browse(query, near)
+                    // numbers and hours can be matched up here on the phone. It's often slow, so
+                    // Google's places show first and the numbers and hours follow.
+                    val osm = async { runCatching { Osm.search(query, near, radius = 2_000, limit = 80) }.getOrNull() }
+                    show(Google.browse(query, near), query, filling = true)
                     val extra = osm.await()
-                    google.map { withExtras(it, extra) }
+                    fill { list -> if (extra == null) list else list.map { Osm.extras(it, extra) } }
                 } else {
-                    Osm.search(query, near)
+                    // The map's own places answer at once; OpenStreetMap's place search then adds
+                    // addresses, phone numbers and hours, and places a little farther out.
+                    val osm = async { runCatching { Osm.search(query, near, limit = RESULTS) } }
+                    val local = runCatching {
+                        val tiles = TileStore.gather(TilePlaces.keysAround(near, DoorConfig.TILE_SEARCH_RADIUS), DoorConfig.TILE_SEARCH_WAIT_MS)
+                        withContext(Dispatchers.Default) { TilePlaces.find(query, near, DoorConfig.TILE_SEARCH_RADIUS, tiles, RESULTS) }
+                    }.getOrDefault(emptyList())
+                    if (local.isNotEmpty()) show(local, query, filling = true)
+                    val found = osm.await()
+                    when {
+                        local.isEmpty() -> show(found.getOrThrow(), query, filling = false)
+                        else -> fill { list -> found.getOrNull()?.let { Osm.merge(list, it, near, RESULTS) } ?: list }
+                    }
                 }
-                mapState.following = true
-                _state.update { it.copy(searching = false, results = results, message = if (results.isEmpty()) "Nothing found for “$query” nearby." else null) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: RouteException) {
-                _state.update { it.copy(searching = false, message = e.userMessage) }
+                _state.update { it.copy(searching = false, filling = false, message = e.userMessage) }
             }
         }
+    }
+
+    private fun show(results: List<PlaceInfo>, query: String, filling: Boolean) {
+        mapState.following = true
+        _state.update {
+            it.copy(
+                searching = false,
+                filling = filling && results.isNotEmpty(),
+                results = results,
+                message = if (results.isEmpty()) "Nothing found for “$query” nearby." else null,
+            )
+        }
+    }
+
+    /**
+     * Updates the results in place once the slower lookup answers. Places already listed keep
+     * their numbers, and an open place picks up its new phone number and hours.
+     */
+    private fun fill(change: (List<PlaceInfo>) -> List<PlaceInfo>) {
+        _state.update { s ->
+            val old = s.results ?: return@update s.copy(filling = false)
+            val new = change(old)
+            val i = s.selected?.let { sel -> old.indexOfFirst { same(it, sel) } } ?: -1
+            s.copy(filling = false, results = new, selected = if (i >= 0) new.getOrNull(i) ?: s.selected else s.selected)
+        }
+    }
+
+    /** A result pin was tapped. */
+    fun pick(index: Int) {
+        val place = _state.value.results?.getOrNull(index) ?: return
+        lookJob?.cancel()
+        _state.update { it.copy(looking = false) }
+        select(place)
     }
 
     /** A tap on the map: the place drawn there, or on Google's map, whatever Google has there. */
     fun tap(pos: LatLon, poi: PlacedPoi?) {
         val source = Sources.chosenKind()
         if (source != SourceKind.GOOGLE && poi == null) return
-        job?.cancel()
+        // With results up, a tap on empty map does nothing: it's almost always a pin just missed,
+        // and whatever Google has nearest the miss is some other place.
+        if (poi == null && !_state.value.results.isNullOrEmpty()) return
+        lookJob?.cancel()
         _state.update { it.copy(looking = true, message = null, source = source) }
-        job = viewModelScope.launch {
+        lookJob = viewModelScope.launch {
             try {
                 // What OpenStreetMap knows about the dot you tapped, if you tapped one.
                 suspend fun osmPlace(p: PlacedPoi): PlaceInfo {
@@ -167,7 +223,7 @@ class MapViewModel : DoorViewModel<Back>() {
                         google != null && same -> {
                             // Only the spot you tapped goes to OpenStreetMap.
                             val extra = runCatching { Osm.around(poi?.pos ?: pos, radius = 80) }.getOrDefault(emptyList())
-                            withExtras(google, extra)
+                            Osm.extras(google, extra)
                         }
                         poi != null -> osmPlace(poi)
                         else -> {
@@ -188,12 +244,6 @@ class MapViewModel : DoorViewModel<Back>() {
         }
     }
 
-    private fun withExtras(google: PlaceInfo, osm: List<PlaceInfo>): PlaceInfo {
-        val match = Osm.match(google.name, google.pos, osm) ?: return google
-        if (match.phone == null && match.hours == null) return google
-        return google.copy(phone = match.phone, hours = match.hours, extraFrom = SourceKind.TRANSITOUS)
-    }
-
     fun select(place: PlaceInfo) {
         photoJob?.cancel()
         mapState.following = true
@@ -201,7 +251,7 @@ class MapViewModel : DoorViewModel<Back>() {
         val ref = place.photo ?: return
         photoJob = viewModelScope.launch {
             val image = Google.photo(ref)?.let(Photos::decode)
-            _state.update { if (it.selected == place) it.copy(photo = image, photoLoading = false) else it }
+            _state.update { s -> if (s.selected?.let { same(it, place) } == true) s.copy(photo = image, photoLoading = false) else s }
         }
     }
 
@@ -213,7 +263,15 @@ class MapViewModel : DoorViewModel<Back>() {
 
     fun clearResults() {
         job?.cancel()
+        lookJob?.cancel()
         _state.update { UiState(source = it.source) }
+    }
+
+    private companion object {
+        const val RESULTS = 30
+
+        /** The same place, before and after its phone number and hours were filled in. */
+        fun same(a: PlaceInfo, b: PlaceInfo) = a.name == b.name && a.pos == b.pos && a.source == b.source
     }
 }
 
@@ -264,11 +322,11 @@ class MapScreen(activity: SealedLightActivity) : DoorScreen<Back, MapViewModel>(
 
         val markers = buildList {
             results.forEachIndexed { i, place ->
-                if (place != selected) add(Marker(place.pos, MarkerKind.PLACE, label = "${i + 1}"))
+                if (place != selected) add(Marker(place.pos, MarkerKind.PLACE, label = "${i + 1}", tag = i))
             }
             selected?.let { sel ->
-                val n = results.indexOf(sel).takeIf { it >= 0 }?.let { "${it + 1}" }
-                add(Marker(sel.pos, MarkerKind.PLACE_SELECTED, label = n))
+                val i = results.indexOf(sel).takeIf { it >= 0 }
+                add(Marker(sel.pos, MarkerKind.PLACE_SELECTED, label = i?.let { "${it + 1}" }, tag = i))
             }
             fix?.let { add(Marker(it.pos, MarkerKind.YOU, accuracy = it.accuracy)) }
         }
@@ -279,6 +337,7 @@ class MapScreen(activity: SealedLightActivity) : DoorScreen<Back, MapViewModel>(
             else -> MapTarget(center = you ?: fallback ?: LatLon(40.7128, -74.0060))
         }
         val onTap = remember { { pos: LatLon, poi: PlacedPoi? -> viewModel.tap(pos, poi) } }
+        val onPinTap = remember { { i: Int -> viewModel.pick(i) } }
         val listScroll = rememberScrollState()
         if (results.isNotEmpty() && selected == null) WheelScroll(viewModel.wheel, listScroll)
 
@@ -298,6 +357,7 @@ class MapScreen(activity: SealedLightActivity) : DoorScreen<Back, MapViewModel>(
                 showPlaces = true,
                 accents = settings.colorAccents,
                 onTap = onTap,
+                onPinTap = onPinTap,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
@@ -388,6 +448,7 @@ class MapScreen(activity: SealedLightActivity) : DoorScreen<Back, MapViewModel>(
                 LightText(text = "${Words.distance(meters, metric)} · about $minutes min walk", variant = LightTextVariant.Fine, maxLines = 1)
             }
             place.hours?.let { LightText(text = "Hours: $it", variant = LightTextVariant.Fine, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+            if (state.filling && place.phone == null && place.hours == null && place in state.results.orEmpty()) StatusText("Checking for hours and a phone number…")
             ActionRow {
                 TextAction("Go", onClick = { go(place) })
                 place.phone?.let { phone -> TextAction("Call $phone", onClick = { viewModel.call(phone) }) }

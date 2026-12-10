@@ -18,9 +18,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import tool.door.DoorConfig
 
 /**
@@ -52,6 +55,9 @@ object TileStore {
 
     /** Goes up each time a tile arrives, so the map knows to draw again. */
     val version: StateFlow<Int> = _version.asStateFlow()
+
+    /** Goes up each time a tile arrives or fails, so a search waiting on tiles knows to look again. */
+    private val settled = MutableStateFlow(0)
 
     private var failuresInRow = 0
     private val _trouble = MutableStateFlow(false)
@@ -112,8 +118,24 @@ object TileStore {
                 _trouble.value = failuresInRow >= TROUBLE_AFTER || System.currentTimeMillis() < pausedUntil
             }
             if (geometry != null) _version.value = _version.value + 1
+            settled.update { it + 1 }
         }
     }
+
+    /**
+     * The tiles under a search, waiting up to [waitMs] for any still loading. Only the tiles the
+     * search covers are asked for, the same ones the map shows for that spot. Tiles that don't
+     * arrive in time are left out.
+     */
+    suspend fun gather(keys: List<TileKey>, waitMs: Long): List<Pair<TileKey, TileGeometry>> {
+        keys.forEach(::request)
+        withTimeoutOrNull(waitMs) {
+            settled.first { keys.all { k -> peek(k) != null || !loading(k) } }
+        }
+        return keys.mapNotNull { k -> peek(k)?.let { k to it } }
+    }
+
+    private fun loading(key: TileKey): Boolean = synchronized(memory) { key in pending }
 
     private suspend fun load(key: TileKey): TileGeometry? {
         val file = dir?.let { File(it, "${key.z}/${key.x}/${key.y}.mvt") }

@@ -22,6 +22,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -112,6 +113,8 @@ fun LiveMap(
     accents: Boolean = false,
     /** A tap on the map: where, and the place drawn there if one was. */
     onTap: ((LatLon, PlacedPoi?) -> Unit)? = null,
+    /** A tap on or near a pickable pin (one with a [Marker.tag]): that pin's tag. Comes before [onTap]. */
+    onPinTap: ((Int) -> Unit)? = null,
     /**
      * On Google's map, draw the street names ourselves (from OpenStreetMap) so they stay upright
      * when the map turns. While OpenStreetMap's tiles aren't loading, Google's own names come back.
@@ -133,6 +136,8 @@ fun LiveMap(
     val tileTrouble by TileStore.trouble.collectAsState()
     val drawNames = google && ownNames && !tileTrouble
     val drawnPlaces = remember { arrayOf<List<PlacedPoi>>(emptyList()) }
+    val pins by rememberUpdatedState(markers)
+    val pinTap by rememberUpdatedState(onPinTap)
     val tileSize = 256.0 * LocalDensity.current.density
     var size by remember { mutableStateOf(IntSize.Zero) }
 
@@ -229,6 +234,17 @@ fun LiveMap(
                     detectTapGestures { at ->
                         val cam = state.camera ?: return@detectTapGestures
                         val vp = Viewport(size.width.toFloat(), size.height.toFloat(), size.width / 2f, size.height * target.anchorY)
+                        // Search results first, with a wide reach, so a near-miss on a pin
+                        // picks that pin rather than a neighbor.
+                        val pickPin = pinTap
+                        if (pickPin != null) {
+                            val pin = MapMath.pinAt(cam, vp, pins, at.x, at.y, DoorConfig.PIN_REACH_DP * density)
+                            val tag = pin?.tag
+                            if (tag != null) {
+                                pickPin(tag)
+                                return@detectTapGestures
+                            }
+                        }
                         val (wx, wy) = MapMath.toWorld(cam, vp, at.x, at.y)
                         val reach = 28f * density
                         val hit = drawnPlaces[0].minByOrNull { (it.x - at.x) * (it.x - at.x) + (it.y - at.y) * (it.y - at.y) }

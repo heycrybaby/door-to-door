@@ -121,6 +121,8 @@ class Marker(
     val accuracy: Double? = null,
     /** A short label inside the pin, like a search result's number. */
     val label: String? = null,
+    /** Set on pins a tap can pick, like a search result's place in the list. */
+    val tag: Int? = null,
 )
 
 /** Draws one frame of the map: tiles, street names, the route and the markers. */

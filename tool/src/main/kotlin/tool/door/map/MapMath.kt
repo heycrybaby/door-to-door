@@ -71,6 +71,25 @@ object MapMath {
 
     fun toScreen(cam: Camera, vp: Viewport, p: LatLon): FloatArray = toScreen(cam, vp, WebMercator.x(p.lon), WebMercator.y(p.lat))
 
+    /**
+     * The pickable pin nearest the screen point [sx],[sy], if one is within [reach] pixels. Pins
+     * are small and fingers aren't, so the reach is generous and the nearest pin wins.
+     */
+    fun pinAt(cam: Camera, vp: Viewport, markers: List<Marker>, sx: Float, sy: Float, reach: Float): Marker? {
+        var best: Marker? = null
+        var bestD = reach * reach
+        for (m in markers) {
+            if (m.tag == null) continue
+            val s = toScreen(cam, vp, m.pos)
+            val d = (s[0] - sx) * (s[0] - sx) + (s[1] - sy) * (s[1] - sy)
+            if (d <= bestD) {
+                best = m
+                bestD = d
+            }
+        }
+        return best
+    }
+
     /** The world point under a screen point. */
     fun toWorld(cam: Camera, vp: Viewport, sx: Float, sy: Float): Pair<Double, Double> {
         val (dx, dy) = unrotate(cam.bearing, (sx - vp.anchorX).toDouble(), (sy - vp.anchorY).toDouble())

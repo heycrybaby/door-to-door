@@ -3,7 +3,7 @@ package tool.door
 /** Every tunable number in one place. Distances are meters, times are seconds unless named otherwise. */
 object DoorConfig {
     const val APP_NAME = "DoorToDoor"
-    const val VERSION = "0.3.6"
+    const val VERSION = "0.3.7"
 
     /**
      * Where the people running Transitous and the OSM US map tiles can reach whoever runs this copy.
@@ -99,6 +99,15 @@ object DoorConfig {
 
     /** Courtesy cap on OpenStreetMap place lookups (searches and taps on the map). */
     const val OSM_LOOKUPS_PER_DAY = 300
+
+    /** Searches first look through the map's own places this far around (meters), for instant results. */
+    const val TILE_SEARCH_RADIUS = 800.0
+
+    /** How long a search waits for the map tiles under it before showing what it has. */
+    const val TILE_SEARCH_WAIT_MS = 2_500L
+
+    /** How far from a result pin (dp) a tap still picks it. Pins are about 22 dp across. */
+    const val PIN_REACH_DP = 44f
 
     /** Google has no live train feed here: re-ask about the next ride at most this often. */
     const val GOOGLE_REFRESH_SECONDS = 90L
