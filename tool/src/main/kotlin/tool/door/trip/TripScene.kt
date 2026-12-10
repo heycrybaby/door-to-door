@@ -141,16 +141,25 @@ object TripScene {
                 val v = Views.vehicle(leg, s.now)
                 if (v != null) {
                     val end = v.cumulative.last()
-                    routes += RouteLine(Geo.slice(v.line, v.cumulative, 0.0, v.along), RouteStyle.DONE)
-                    routes += RouteLine(Geo.slice(v.line, v.cumulative, v.along, end), RouteStyle.RIDE_AHEAD)
-                    bearing = Geo.bearingAt(v.line, v.cumulative, v.along, lookAhead = 200.0)
-                    // Above ground, GPS beats the timetable; underground there is only the timetable.
-                    val near = gps?.takeIf { Geo.distance(it.pos, v.pos) < 400.0 }
-                    center = near?.pos ?: v.pos
-                    you = if (near != null) {
-                        Marker(near.pos, MarkerKind.YOU, heading = bearing, accuracy = near.accuracy)
+                    // Above ground, a sharp, fresh GPS fix on the line is where you are. Underground,
+                    // the subway's own feed says where your train is. Failing both, the timetable.
+                    val onLine = s.fix?.takeIf {
+                        it.accuracy <= DoorConfig.RIDE_GPS_ACCURACY &&
+                            Duration.between(it.time, s.now).seconds <= DoorConfig.RIDE_GPS_SECONDS
+                    }?.let { fix -> Geo.project(v.line, v.cumulative, fix.pos) }
+                        ?.takeIf { it.offset <= DoorConfig.RIDE_GPS_OFF_LINE }
+                    val live = TrainTracker.usable(s.train, leg, s.now)?.let { TrainTracker.locate(leg, it, s.now) }
+                    val along = (onLine?.along ?: live?.along ?: v.along).coerceIn(0.0, end)
+                    val pos = onLine?.point ?: live?.pos ?: v.pos
+                    routes += RouteLine(Geo.slice(v.line, v.cumulative, 0.0, along), RouteStyle.DONE)
+                    routes += RouteLine(Geo.slice(v.line, v.cumulative, along, end), RouteStyle.RIDE_AHEAD)
+                    bearing = Geo.bearingAt(v.line, v.cumulative, along, lookAhead = 200.0)
+                    center = pos
+                    you = if (onLine != null || live != null) {
+                        // You're on that train: the pointer rides the line, facing the way it goes.
+                        Marker(pos, MarkerKind.YOU, heading = bearing)
                     } else {
-                        Marker(v.pos, MarkerKind.VEHICLE)
+                        Marker(pos, MarkerKind.VEHICLE)
                     }
                 } else {
                     routes += RouteLine(lineOf(engine, i), RouteStyle.RIDE_AHEAD)

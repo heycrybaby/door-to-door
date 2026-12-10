@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import tool.door.DoorConfig
 import tool.door.DoorAlerts
 import tool.door.api.SourceKind
 import tool.door.location.LocationFeed
@@ -224,7 +225,7 @@ class TripScreen(activity: SealedLightActivity) : DoorScreen<Unit, TripViewModel
         val zone = ZoneId.systemDefault()
         val walk = if (phase == Phase.WALK) Views.walk(engine, s.progress, s.now, s.fix, s.destination.name) else null
         val wait = if (phase == Phase.WAIT) Views.wait(engine, s.progress, s.departures) else null
-        val ride = if (phase == Phase.RIDE) Views.ride(engine, s.progress, s.now) else null
+        val ride = if (phase == Phase.RIDE) Views.ride(engine, s.progress, s.now, s.train) else null
         // Google's map is pictures with the street names in them: turning it would turn the names.
         val google = s.itinerary.source == SourceKind.GOOGLE
         val scene = TripScene.build(s, engine, settings.northUp || google, viewModel.lastBearing)
@@ -306,11 +307,32 @@ class TripScreen(activity: SealedLightActivity) : DoorScreen<Unit, TripViewModel
                     if (viewModel.end()) TripSession.end()
                 }
                 val toggle = barText(if (showList) "MAP" else "LIST") { viewModel.toggleList() }
+                // Just after a train leaves: say whether you're on it, since the tool can't see that.
+                val boarding = s.itinerary.legs.getOrNull(s.progress.legIndex)
+                val justDeparted = phase == Phase.RIDE && boarding != null &&
+                    Duration.between(boarding.departs, s.now).seconds < DoorConfig.NOT_ON_IT_SECONDS
+                val justLeft = if (phase == Phase.WAIT) TripSession.justLeft(s) else null
                 LightBottomBar(
                     items = when (phase) {
                         Phase.ARRIVED -> listOf(barText("DONE") { TripSession.end() })
-                        Phase.WAIT -> listOf(end, toggle, barText("MISSED", enabled = !s.rerouting) { TripSession.missedIt() })
-                        else -> listOf(end, toggle, barText("REROUTE", enabled = !s.rerouting) { TripSession.reroute() })
+                        Phase.WAIT -> listOf(
+                            end,
+                            toggle,
+                            if (justLeft != null) {
+                                barText("ON IT") { TripSession.onIt() }
+                            } else {
+                                barText("MISSED", enabled = !s.rerouting) { TripSession.missedIt() }
+                            },
+                        )
+                        else -> listOf(
+                            end,
+                            toggle,
+                            if (justDeparted) {
+                                barText("NOT ON IT") { TripSession.notOnIt() }
+                            } else {
+                                barText("REROUTE", enabled = !s.rerouting) { TripSession.reroute() }
+                            },
+                        )
                     },
                 )
             }

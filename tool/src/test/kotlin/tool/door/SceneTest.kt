@@ -106,7 +106,9 @@ class SceneTest {
         val p = Progress(legIndex = 1)
         val gps = Fix(LatLon(40.7019, -73.9355), 10.0, t(500))
         val scene = TripScene.build(state(p, t(500), gps), engine, northUp = false, lastBearing = 0.0)
-        assertEquals(gps.pos, scene.target.center)
+        // Where GPS puts you, snapped onto the line: you're on the train, not beside the tracks.
+        assertTrue(kotlin.math.abs(scene.target.center.lon - gps.pos.lon) < 0.0001)
+        assertTrue(kotlin.math.abs(scene.target.center.lat - TestTrips.station.lat) < 0.00002)
         assertTrue(scene.markers.any { it.kind == MarkerKind.YOU })
     }
 

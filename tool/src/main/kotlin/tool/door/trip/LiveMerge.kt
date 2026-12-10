@@ -3,6 +3,7 @@ package tool.door.trip
 import java.time.Duration
 import tool.door.api.Itinerary
 import tool.door.api.Leg
+import tool.door.api.MtaSubway
 import tool.door.api.Stop
 
 /** Folds fresh live times for a vehicle's run into the trip. */
@@ -36,6 +37,75 @@ object LiveMerge {
             realTime = runLeg.realTime || leg.realTime,
             cancelled = runLeg.cancelled,
             alerts = (leg.alerts + runLeg.alerts).distinctBy { it.header + it.description },
+        )
+    }
+
+    /**
+     * Moves [leg] onto another train of the same line, [run] (that train's whole trip): its stop
+     * times, its trip. Null if that train doesn't call at both ends of the ride.
+     */
+    fun retarget(leg: Leg, run: Itinerary, tripId: String): Leg? {
+        val runLeg = run.legs.firstOrNull { it.isTransit } ?: return null
+        val calling = runLeg.callingAt
+        val a = calling.indexOfFirst { it.sameStop(leg.from) }
+        val b = calling.indexOfLast { it.sameStop(leg.to) }
+        if (a < 0 || b <= a) return null
+        val from = calling[a]
+        val to = calling[b]
+        return leg.copy(
+            from = from,
+            to = to,
+            stops = calling.subList(a + 1, b),
+            start = from.departure ?: from.scheduledDeparture ?: leg.start,
+            end = to.arrival ?: to.scheduledArrival ?: leg.end,
+            scheduledStart = from.scheduledDeparture ?: leg.scheduledStart,
+            scheduledEnd = to.scheduledArrival ?: leg.scheduledEnd,
+            tripId = tripId,
+            headsign = runLeg.headsign ?: leg.headsign,
+            tripEnd = runLeg.tripEnd ?: leg.tripEnd,
+            realTime = runLeg.realTime,
+            cancelled = runLeg.cancelled,
+            alerts = (leg.alerts + runLeg.alerts).distinctBy { it.header + it.description },
+        )
+    }
+
+    /**
+     * Copies the subway feed's predictions onto the ride's stops, and the times the train was
+     * seen leaving stops it has left.
+     */
+    fun applyTrain(leg: Leg, live: TrainLive): Leg {
+        val predictions = live.train.stopTimes
+        fun update(k: Int, stop: Stop): Stop {
+            var s = stop
+            val code = MtaSubway.stopCode(stop)
+            val p = code?.let { c -> predictions.firstOrNull { MtaSubway.sameStop(it.stopId, c) } }
+            if (p != null) {
+                s = s.copy(
+                    arrival = p.arrival ?: s.arrival,
+                    departure = p.departure ?: s.departure,
+                    liveArrival = p.arrival != null || s.liveArrival,
+                    liveDeparture = p.departure != null || s.liveDeparture,
+                )
+            }
+            live.departed[k]?.let { left ->
+                s = s.copy(
+                    departure = left,
+                    arrival = s.arrival?.takeIf { !it.isAfter(left) } ?: left,
+                    liveDeparture = true,
+                )
+            }
+            return s
+        }
+        val calling = leg.callingAt.mapIndexed(::update)
+        val from = calling.first()
+        val to = calling.last()
+        return leg.copy(
+            from = from,
+            to = to,
+            stops = calling.subList(1, calling.lastIndex),
+            start = from.departure ?: leg.start,
+            end = to.arrival ?: leg.end,
+            realTime = true,
         )
     }
 

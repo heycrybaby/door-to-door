@@ -32,8 +32,17 @@ During a trip:
   it turns so the way you're going is up and sits you low on the screen so you see ahead; the route
   ahead is bold, the part you've walked is dotted. Drag to look around, use the scroll wheel to zoom,
   and tap the crosshair to follow again.
-- **Underground** there's no GPS, so the map moves your train along its line by the live arrival
-  times at each stop. Above ground it uses GPS when GPS agrees.
+- **Getting on**: the ride follows the train you actually take, not the one the plan picked. Once
+  you reach the stop (or GPS goes quiet as you go down into the station), it's the first of the
+  line's trains to leave after you could be on the platform. If you let that one go, NOT ON IT
+  (for a few minutes after it leaves) moves you to the next; if you squeezed onto one the tool
+  thought you'd missed, ON IT says so.
+- **On board the NYC subway** the map follows your train from the subway's own live feed, which
+  comes from the signal system (CBTC on the L and the 7, track circuits elsewhere): which station
+  it's standing at, or which it's heading for and when it pulled out. Between stations it moves
+  toward the predicted arrival and waits short of the platform if the train is held. Elsewhere, or
+  if the feed is out of reach, the live arrival times at each stop place it. Above ground a sharp,
+  fresh GPS fix on the line wins.
 - **Off the route or late** for a connection, it plans again from where you are (at most every 90
   seconds). REROUTE does it on demand; on the platform it's MISSED, which plans from that stop.
 - **The wake-up alert** goes off about 90 seconds before your stop. LightOS wakes the screen and
@@ -48,6 +57,9 @@ During a trip:
   community-run routing service (MOTIS 2) that gathers public transit feeds worldwide. In New York
   that includes the MTA subway, buses, LIRR and Metro-North with their live feeds; elsewhere it
   depends on what each agency publishes ([sources](https://transitous.org/sources)).
+- **Where your subway train is: the [MTA's GTFS-realtime feeds](https://api.mta.info)**, fetched
+  straight from the MTA every 15 seconds while you're on board with the trip screen on. Free and
+  keyless; only the feed for your line is fetched.
 - **Map: [OpenStreetMap US](https://tiles.openstreetmap.us) vector tiles** (OpenMapTiles schema).
   Map data © OpenStreetMap contributors.
 
@@ -166,7 +178,9 @@ to plan those with one tap.
 
 - Your searches and the start and end of each trip go to Transitous; map tile requests go to
   OpenStreetMap US. With Google switched on, they go to Google instead, under your key and Google's
-  privacy policy. Nothing else leaves the phone: no accounts, ads or analytics.
+  privacy policy. On board the NYC subway the tool also downloads the MTA's feed for your line,
+  which sends nothing about you or your trip. Nothing else leaves the phone: no accounts, ads or
+  analytics.
 - Home, Work, recent places, settings and the trip in progress are small JSON files in the tool's
   own folder on the phone. Settings → Clear recent places empties the list.
 - Permissions: `INTERNET`, `ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION` (where you are),
@@ -177,8 +191,11 @@ to plan those with one tap.
 - Guidance needs the trip screen showing. It keeps the screen on by default (Settings); if you turn
   the screen off, GPS and live updates stop until you turn it back on, and only the wake-up alert
   keeps running.
-- No GPS underground: there the train's position is an estimate from live times. In stations with
-  no signal at all, live times stop updating too, and the map says so.
+- No GPS underground: on the NYC subway the train's position comes from the MTA's feed, which says
+  which station a train is at or heading for, not exactly where in the tunnel it is; elsewhere it's
+  an estimate from live times. With no signal at all, neither updates, and the map says so.
+- The tool can't see whether you got on a train: it assumes the first one after you reach the
+  platform. NOT ON IT and ON IT correct it.
 - Transitous is run by volunteers, without uptime guarantees. If it's down, the tool can't plan.
 - 60 route searches a day (including automatic reroutes), out of courtesy to Transitous.
 - Map tiles stop at zoom 14 and are scaled up closer in, so very small paths may be missing.
@@ -188,8 +205,9 @@ to plan those with one tap.
 
 ## Status
 
-Version 0.3.4: Color accents, a Map screen to browse and search places, tap one for details and go; the walking map leans back on Google trips too, tuned for GPS that updates every few seconds, faster first location, a walking map that leans back like a navigation view, a smoother position pointer, direction from your movement and "turn around" warnings, on top of 0.2.0's Google option. Everything has been type-checked against the SDK, Compose
-and Ktor signatures, the routing, guidance, map, tile and Google parsing code is unit-tested (53
+Version 0.3.5: the ride follows the train you actually get on, and on the NYC subway the map
+follows that train from the MTA's own live feed. 0.3.4: Color accents, a Map screen to browse and search places, tap one for details and go; the walking map leans back on Google trips too, tuned for GPS that updates every few seconds, faster first location, a walking map that leans back like a navigation view, a smoother position pointer, direction from your movement and "turn around" warnings, on top of 0.2.0's Google option. Everything has been type-checked against the SDK, Compose
+and Ktor signatures, the routing, guidance, map, tile and Google parsing code is unit-tested (63
 tests, including every vector-tile test case from mapbox/mvt-fixtures and Google responses shaped
 as Google documents them), and it passes the SDK's build-time rules. It has not yet been built with
 Gradle or run on a Light Phone, and the Google code hasn't talked to Google yet, so expect a round of
@@ -204,9 +222,10 @@ tool/
     DoorConfig.kt                   service addresses, credits, timings, thresholds
     DoorEntryPoint.kt               receives the wake-up alert from LightOS
     api/                            Transitous and Google clients (Ktor), JSON parsing, polyline
-                                    decoding, the source switch
+                                    decoding, the source switch, the MTA subway feed (GTFS-realtime)
     geo/                            distances, bearings, projecting onto a route
     trip/                           the trip engine (where you are, what's next, missed connections),
+                                    which train you board, following it from the subway feed,
                                     live-time merging, turn instructions, the map scene, TripSession
     map/                            vector tile decoding, styling, tile cache, the map painter
     location/                       GPS through LightOS's location service

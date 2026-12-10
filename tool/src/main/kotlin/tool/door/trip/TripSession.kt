@@ -20,6 +20,8 @@ import kotlinx.coroutines.launch
 import tool.door.DoorAlerts
 import tool.door.DoorConfig
 import tool.door.api.Departure
+import tool.door.api.Leg
+import tool.door.api.MtaSubway
 import tool.door.api.Itinerary
 import tool.door.api.PlanRequest
 import tool.door.api.PlanResult
@@ -58,6 +60,8 @@ data class TripState(
     val lastLiveUpdate: Instant? = null,
     /** Speed and direction from your recent positions: the stand-in for a compass. */
     val motion: MotionReading? = null,
+    /** On the NYC subway: the train you're on, from the subway's own live feed. */
+    val train: TrainLive? = null,
 )
 
 /**
@@ -87,6 +91,8 @@ object TripSession {
     private var wrongWayFixes = 0
     private var wrongWayWarnedAt: Instant? = null
     private var cuedStopLeg = -1
+    /** Trains not to follow: let go by, or not stopping where you get off. */
+    private val skipped = HashSet<String>()
 
     /** Set by the trip screen; scheduling alerts needs it. */
     var notifications: LightNotifications? = null
@@ -107,14 +113,19 @@ object TripSession {
 
     fun start(itinerary: Itinerary, destination: Place, origin: Place?) {
         cancelWake()
-        install(itinerary, destination, origin, Progress(), Instant.now())
+        install(itinerary, destination, origin, atStart(itinerary), Instant.now())
         DoorStore.addRecent(destination)
         persist()
         step(null)
     }
 
+    /** A trip that starts at a stop starts on its platform. */
+    private fun atStart(itinerary: Itinerary): Progress =
+        Progress(readyAt = Instant.now().takeIf { itinerary.legs.firstOrNull()?.isTransit == true })
+
     private fun install(itinerary: Itinerary, destination: Place, origin: Place?, progress: Progress, startedAt: Instant) {
         generation++
+        skipped.clear()
         // A new route has its own stops: the next step schedules its wake-up alert afresh.
         cancelWake()
         lastGoogleRefresh = null
@@ -166,6 +177,12 @@ object TripSession {
                     delay(DoorConfig.LIVE_POLL_SECONDS * 1000)
                 }
             }
+            launch {
+                while (isActive) {
+                    refreshTrain()
+                    delay(DoorConfig.TRAIN_POLL_SECONDS * 1000)
+                }
+            }
         }
     }
 
@@ -192,6 +209,7 @@ object TripSession {
             notice = notice,
             noticeAt = if (notice == null) null else s.noticeAt,
             motion = motion.reading(),
+            train = s.train.takeIf { progress.legIndex == s.progress.legIndex },
         )
         _state.value = next
         if (progress.legIndex != s.progress.legIndex) {
@@ -261,7 +279,7 @@ object TripSession {
                 }
             }
             Phase.RIDE -> {
-                val ride = Views.ride(e, s.progress, s.now) ?: return
+                val ride = Views.ride(e, s.progress, s.now, s.train) ?: return
                 if (ride.stopsLeft == 1 && cuedStopLeg != s.progress.legIndex) {
                     cuedStopLeg = s.progress.legIndex
                     _cues.tryEmit(Cue.NEXT_STOP)
@@ -345,7 +363,7 @@ object TripSession {
             }
             Phase.WAIT -> leg.from.stopId?.takeIf { !google } ?: leg.from.pos.query()
             Phase.RIDE -> {
-                val ride = Views.ride(e, s.progress, s.now) ?: return
+                val ride = Views.ride(e, s.progress, s.now, s.train) ?: return
                 time = ride.nextStop.arrival ?: ride.nextStop.scheduledArrival
                 ride.nextStop.stopId?.takeIf { !google } ?: ride.nextStop.pos.query()
             }
@@ -367,7 +385,7 @@ object TripSession {
                 )
                 if (gen != generation) return@launch
                 val best = best(result) ?: throw RouteException(RouteException.Kind.NoRoute)
-                install(best, s.destination, s.origin, Progress(), s.startedAt)
+                install(best, s.destination, s.origin, atStart(best), s.startedAt)
                 _state.value = _state.value?.copy(notice = "New route found.", noticeAt = Instant.now())
                 persist()
                 _cues.tryEmit(Cue.REROUTED)
@@ -402,36 +420,185 @@ object TripSession {
         val leg = legs[target]
         val minutesAway = Duration.between(s.now, leg.departs).toMinutes()
         if (target != i && minutesAway > 45) return
+        val phase = engine?.phase(s.progress, s.now)
+        // On board with the subway's own feed, that's fresher than Transitous's copy of it.
+        val followingTrain = target == i && phase == Phase.RIDE && TrainTracker.usable(s.train, leg, s.now) != null
         var trouble = false
         var itinerary = s.itinerary
-        leg.tripId?.let { tripId ->
-            try {
-                Transitous.trip(tripId)?.let { run ->
-                    itinerary = LiveMerge.replaceLeg(itinerary, target, LiveMerge.apply(leg, run))
+        if (!followingTrain) {
+            leg.tripId?.let { tripId ->
+                try {
+                    Transitous.trip(tripId)?.let { run ->
+                        itinerary = LiveMerge.replaceLeg(itinerary, target, LiveMerge.apply(leg, run))
+                    }
+                } catch (ex: RouteException) {
+                    trouble = true
                 }
-            } catch (ex: RouteException) {
-                trouble = true
             }
         }
         var departures = s.departures
         val stopId = leg.from.stopId
+        val ready = s.progress.readyAt.takeIf { target == i }
         if (stopId != null && (target == i || minutesAway <= 20)) {
+            // From just before you got to the platform, so a train leaving right then is on the board.
+            val from = ready?.minusSeconds(60)?.takeIf { it.isBefore(s.now) }
             departures = try {
-                Transitous.departures(stopId)
+                remember(Transitous.departures(stopId, from), s.departures, s.now)
             } catch (ex: RouteException) {
                 trouble = true
                 departures
             }
         }
+        // Which train you'll be on: the first of the line's to leave after you reached the platform.
+        if (ready != null && phase == Phase.WAIT) {
+            board(itinerary.legs[target], departures, ready, s.now)?.let { moved ->
+                itinerary = LiveMerge.replaceLeg(itinerary, target, moved)
+            }
+        }
         val current = _state.value ?: return
         if (gen != generation) return
-        engine = Engine(itinerary)
+        // While this was fetching, the subway feed or "on it" may have changed the ride: keep theirs.
+        val sameRide = current.itinerary.legs.getOrNull(target)?.let { Boarding.keyOf(it) == Boarding.keyOf(leg) } == true
+        val updated = if (itinerary === s.itinerary || !sameRide) current.itinerary else itinerary
+        engine = Engine(updated)
         _state.value = current.copy(
-            itinerary = itinerary,
+            itinerary = updated,
             departures = departures,
             liveTrouble = trouble,
             lastLiveUpdate = if (trouble) current.lastLiveUpdate else Instant.now(),
         )
+    }
+
+    /** Keeps trains that just left on the board for a few minutes, for "on it". */
+    private fun remember(fresh: List<Departure>, old: List<Departure>, now: Instant): List<Departure> {
+        val keys = fresh.map(Boarding::keyOf).toSet()
+        val recent = old.filter { d ->
+            val t = d.time ?: return@filter false
+            Boarding.keyOf(d) !in keys && t.isBefore(now) && t.isAfter(now.minusSeconds(DoorConfig.ON_IT_SECONDS + 60))
+        }
+        return (recent + fresh).sortedBy { it.time }
+    }
+
+    /**
+     * The ride moved onto the train you'll actually take, or null if it's already on it. Checks
+     * that train stops where you get off; one that doesn't is skipped.
+     */
+    private suspend fun board(leg: Leg, departures: List<Departure>, ready: Instant, now: Instant): Leg? {
+        repeat(3) {
+            val pick = Boarding.pick(leg, departures, ready, skipped) ?: return guessNext(leg, ready, now)
+            if (Boarding.keyOf(pick) == Boarding.keyOf(leg)) return null
+            val id = pick.tripId ?: return Boarding.retime(leg, pick)
+            val run = try {
+                Transitous.trip(id)
+            } catch (ex: RouteException) {
+                null
+            } ?: return Boarding.retime(leg, pick)
+            LiveMerge.retarget(leg, run, id)?.let { return it }
+            skipped += Boarding.keyOf(pick)
+        }
+        return null
+    }
+
+    /** No train known after you got there: guess one comes soon, so you're not shown as on board. */
+    private fun guessNext(leg: Leg, ready: Instant, now: Instant): Leg? {
+        if (!Boarding.leftWithoutYou(leg, ready)) return null
+        return Boarding.retimeTo(leg, maxOf(ready, now).plusSeconds(DoorConfig.NEXT_TRAIN_GUESS_SECONDS))
+    }
+
+    /**
+     * On board the NYC subway: where the train is, from the subway's own feed (CBTC on the L and
+     * the 7, track circuits elsewhere). Its predictions go onto the ride's stops too.
+     */
+    private suspend fun refreshTrain() {
+        val s = _state.value ?: return
+        val e = engine ?: return
+        val i = s.progress.legIndex
+        val leg = s.itinerary.legs.getOrNull(i) ?: return
+        if (e.phase(s.progress, s.now) != Phase.RIDE || !MtaSubway.covers(leg)) return
+        val gen = generation
+        val train = try {
+            MtaSubway.trainFor(leg)
+        } catch (ex: RouteException) {
+            null
+        } ?: return
+        val current = _state.value ?: return
+        if (gen != generation || current.progress.legIndex != i) return
+        val now = Instant.now()
+        val ride = current.itinerary.legs[i]
+        if (ride.tripId != leg.tripId) return
+        val first = current.train == null
+        val live = TrainTracker.observe(current.train?.takeIf { it.tripId == ride.tripId }, train, ride, now)
+        val itinerary = LiveMerge.replaceLeg(current.itinerary, i, LiveMerge.applyTrain(ride, live))
+        engine = Engine(itinerary)
+        _state.value = current.copy(
+            itinerary = itinerary,
+            train = live,
+            notice = if (first) "Following your train live." else current.notice,
+            noticeAt = if (first) now else current.noticeAt,
+        )
+    }
+
+    /** The train that just left went without you: wait for the next one. */
+    fun notOnIt() {
+        val s = _state.value ?: return
+        val e = engine ?: return
+        if (e.phase(s.progress, s.now) != Phase.RIDE) return
+        val i = s.progress.legIndex
+        val leg = s.itinerary.legs[i]
+        val now = Instant.now()
+        skipped += Boarding.keyOf(leg)
+        val next = Boarding.pick(leg, s.departures, now, skipped)
+        val moved = next?.let { Boarding.retime(leg, it) }
+            ?: Boarding.retimeTo(leg, now.plusSeconds(DoorConfig.NEXT_TRAIN_GUESS_SECONDS))
+        val itinerary = LiveMerge.replaceLeg(s.itinerary, i, moved)
+        engine = Engine(itinerary)
+        _state.value = s.copy(
+            itinerary = itinerary,
+            progress = s.progress.copy(readyAt = now),
+            train = null,
+            notice = "OK, waiting for the next ${Words.line(leg)}.",
+            noticeAt = now,
+        )
+        cuedStopLeg = -1
+        persist()
+        scope.launch { refreshLive() }
+    }
+
+    /** A train of the line that left in the last few minutes, which you might be on. */
+    fun justLeft(s: TripState, now: Instant = s.now): Departure? {
+        val leg = s.itinerary.legs.getOrNull(s.progress.legIndex)?.takeIf { it.isTransit } ?: return null
+        return s.departures
+            .filter { d ->
+                val t = d.time ?: return@filter false
+                Boarding.sameService(leg, d) && Boarding.keyOf(d) != Boarding.keyOf(leg) &&
+                    !t.isAfter(now) && t.isAfter(now.minusSeconds(DoorConfig.ON_IT_SECONDS))
+            }
+            .maxByOrNull { it.time!! }
+    }
+
+    /** You got on the train that just left: follow that one. */
+    fun onIt() {
+        val s = _state.value ?: return
+        val e = engine ?: return
+        if (e.phase(s.progress, s.now) != Phase.WAIT) return
+        val i = s.progress.legIndex
+        val leg = s.itinerary.legs[i]
+        val now = Instant.now()
+        val train = justLeft(s, now) ?: return
+        val itinerary = LiveMerge.replaceLeg(s.itinerary, i, Boarding.retime(leg, train))
+        engine = Engine(itinerary)
+        _state.value = s.copy(
+            itinerary = itinerary,
+            progress = s.progress.copy(readyAt = train.time?.minusSeconds(1)),
+            train = null,
+            notice = "OK, you're on the ${Words.clock(train.time!!, java.time.ZoneId.systemDefault())}.",
+            noticeAt = now,
+        )
+        persist()
+        scope.launch {
+            refreshLive()
+            refreshTrain()
+        }
     }
 
     /**
@@ -444,7 +611,9 @@ object TripSession {
         val i = s.progress.legIndex
         val target = (i until legs.size).firstOrNull { legs[it].isTransit } ?: return
         val leg = legs[target]
-        if (!s.now.isBefore(leg.departs)) return
+        val ready = s.progress.readyAt.takeIf { target == i }
+        val waiting = s.now.isBefore(leg.departs) || Boarding.leftWithoutYou(leg, ready)
+        if (!waiting) return
         if (Duration.between(s.now, leg.departs).toMinutes() > 15) return
         val last = lastGoogleRefresh
         if (last != null && Duration.between(last, Instant.now()).seconds < DoorConfig.GOOGLE_REFRESH_SECONDS) return
@@ -463,7 +632,18 @@ object TripSession {
             _state.value = current.copy(liveTrouble = false, lastLiveUpdate = Instant.now())
             return
         }
-        val itinerary = LiveMerge.replaceLeg(current.itinerary, target, refreshed.leg)
+        // Google's next train, or a later one if you got to the stop after it left.
+        val next = ready?.let { r ->
+            val asDeparture = Departure(
+                stop = refreshed.leg.from, mode = refreshed.leg.mode, time = refreshed.leg.departs,
+                scheduledTime = refreshed.leg.from.scheduledDeparture, live = refreshed.leg.realTime,
+                headsign = refreshed.leg.headsign, lineName = refreshed.leg.lineName, tripId = null,
+                routeId = refreshed.leg.routeId, directionId = refreshed.leg.directionId, cancelled = refreshed.leg.cancelled,
+            )
+            Boarding.pick(refreshed.leg, listOf(asDeparture) + refreshed.following, r, skipped)
+        }
+        val boarded = if (next != null && next.time != refreshed.leg.departs) Boarding.retime(refreshed.leg, next) else refreshed.leg
+        val itinerary = LiveMerge.replaceLeg(current.itinerary, target, boarded)
         engine = Engine(itinerary)
         _state.value = current.copy(
             itinerary = itinerary,

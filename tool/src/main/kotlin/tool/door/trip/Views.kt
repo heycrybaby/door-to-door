@@ -6,7 +6,6 @@ import tool.door.api.Departure
 import tool.door.api.Leg
 import tool.door.api.LatLon
 import tool.door.api.Stop
-import tool.door.geo.Geo
 
 /** The transit leg a walk is heading for, and how the timing looks. */
 data class ConnectionView(
@@ -185,7 +184,7 @@ object Views {
             leg.directionId != null
     }
 
-    fun ride(engine: Engine, progress: Progress, now: Instant): RideView? {
+    fun ride(engine: Engine, progress: Progress, now: Instant, train: TrainLive? = null): RideView? {
         val leg = engine.itinerary.legs.getOrNull(progress.legIndex)?.takeIf { it.isTransit } ?: return null
         val counted = leg.stopCount
         if (leg.stops.isEmpty() && counted != null && counted > 1) return estimatedRide(leg, counted, now)
@@ -193,11 +192,22 @@ object Views {
         val last = calling.lastIndex
         var lastLeft = -1
         var atStop = -1
-        for ((k, stop) in calling.withIndex()) {
-            val arr = arrivalAt(leg, k)
-            val dep = departureAt(leg, k)
-            if (k < last && !now.isBefore(dep)) lastLeft = k
-            if (k in 1 until last && !now.isBefore(arr) && now.isBefore(dep)) atStop = k
+        val spot = TrainTracker.usable(train, leg, now)?.let { TrainTracker.locate(leg, it, now) }
+        if (spot != null) {
+            // Where the subway's own feed says the train is.
+            if (spot.atStop != null) {
+                if (spot.atStop in 1 until last) atStop = spot.atStop
+                lastLeft = (spot.atStop - 1).coerceAtMost(last - 1)
+            } else {
+                lastLeft = spot.next - 1
+            }
+        } else {
+            for (k in calling.indices) {
+                val arr = arrivalAt(leg, k)
+                val dep = departureAt(leg, k)
+                if (k < last && !now.isBefore(dep)) lastLeft = k
+                if (k in 1 until last && !now.isBefore(arr) && now.isBefore(dep)) atStop = k
+            }
         }
         val nextIndex = when {
             atStop >= 0 -> atStop + 1
@@ -241,12 +251,12 @@ object Views {
         )
     }
 
-    private fun arrivalAt(leg: Leg, k: Int): Instant {
+    fun arrivalAt(leg: Leg, k: Int): Instant {
         val stop = leg.callingAt[k]
         return stop.arrival ?: stop.scheduledArrival ?: stop.departure ?: if (k == 0) leg.departs else leg.arrives
     }
 
-    private fun departureAt(leg: Leg, k: Int): Instant {
+    fun departureAt(leg: Leg, k: Int): Instant {
         val stop = leg.callingAt[k]
         return stop.departure ?: stop.scheduledDeparture ?: if (k == 0) leg.departs else arrivalAt(leg, k)
     }
@@ -255,25 +265,15 @@ object Views {
     class Vehicle(val pos: LatLon, val along: Double, val line: List<LatLon>, val cumulative: DoubleArray)
 
     /**
-     * Where the vehicle should be right now, from its live stop times, placed on the leg's line.
-     * Underground this is the only position there is.
+     * Where the vehicle should be right now, from its stop times, placed on the leg's line.
+     * Underground, without the train's own live position, this is the only position there is.
      */
     fun vehicle(leg: Leg, now: Instant): Vehicle? {
-        if (!leg.isTransit) return null
+        val line = RideLine.of(leg) ?: return null
         val calling = leg.callingAt
-        val path = leg.path.takeIf { it.size >= 2 } ?: calling.map { it.pos }
-        if (path.size < 2) return null
-        val cumulative = Geo.cumulative(path)
-        var hint = 0.0
-        val alongs = calling.map { stop ->
-            val proj = Geo.project(path, cumulative, stop.pos, hint - 50.0) ?: Geo.project(path, cumulative, stop.pos)
-            val along = proj?.along ?: hint
-            hint = maxOf(hint, along)
-            along
-        }
-        fun at(along: Double) = Vehicle(Geo.pointAt(path, cumulative, along), along, path, cumulative)
+        fun at(along: Double) = Vehicle(line.pointAt(along), along, line.path, line.cumulative)
         // Standing at a stop: put it on the stop itself.
-        fun atStop(k: Int) = Vehicle(calling[k].pos, alongs[k], path, cumulative)
+        fun atStop(k: Int) = Vehicle(calling[k].pos, line.stopAlong[k], line.path, line.cumulative)
         val last = calling.lastIndex
         if (now.isBefore(departureAt(leg, 0))) return atStop(0)
         for (k in 0 until last) {
@@ -283,7 +283,7 @@ object Views {
             if (!now.isBefore(dep) && now.isBefore(arrNext)) {
                 val span = Duration.between(dep, arrNext).toMillis().coerceAtLeast(1)
                 val f = (Duration.between(dep, now).toMillis().toDouble() / span).coerceIn(0.0, 1.0)
-                return at(alongs[k] + f * (alongs[k + 1] - alongs[k]))
+                return at(line.stopAlong[k] + f * (line.stopAlong[k + 1] - line.stopAlong[k]))
             }
             if (k + 1 < last && !now.isBefore(arrNext) && now.isBefore(depNext)) return atStop(k + 1)
         }

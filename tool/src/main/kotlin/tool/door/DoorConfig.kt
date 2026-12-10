@@ -3,7 +3,7 @@ package tool.door
 /** Every tunable number in one place. Distances are meters, times are seconds unless named otherwise. */
 object DoorConfig {
     const val APP_NAME = "DoorToDoor"
-    const val VERSION = "0.3.4"
+    const val VERSION = "0.3.5"
 
     /**
      * Where the people running Transitous and the OSM US map tiles can reach whoever runs this copy.
@@ -53,6 +53,30 @@ object DoorConfig {
     const val MISSED_GRACE_SECONDS = 30L
     const val TURN_CUE_DISTANCE = 30.0
     const val DEFAULT_WALK_SPEED = 1.25
+
+    // Getting on: the ride is the first train to leave once you're on the platform.
+    /** From the street to the platform. */
+    const val STATION_ENTRY_SECONDS = 40L
+    /** GPS last seen this close to the station, then gone quiet: you've gone down into it. */
+    const val STATION_ENTRY_RADIUS = 120.0
+    const val STATION_ENTRY_QUIET_SECONDS = 20L
+    /** With no departures known, the next train is guessed to come this long after the last. */
+    const val NEXT_TRAIN_GUESS_SECONDS = 240L
+    /** "Not on it" is offered this long after your train leaves; "On it" this long after one leaves. */
+    const val NOT_ON_IT_SECONDS = 180L
+    const val ON_IT_SECONDS = 180L
+
+    // On board: the subway's own live feed (CBTC and track circuits) places the train.
+    const val TRAIN_POLL_SECONDS = 15L
+    const val TRAIN_FEED_CACHE_SECONDS = 10L
+    /** Older than this, the feed reading isn't used and the timetable takes over. */
+    const val TRAIN_FEED_FRESH_SECONDS = 75L
+    /** The shortest time between two stops the train is assumed to take. */
+    const val MIN_HOP_SECONDS = 30L
+    /** GPS on board is only believed when it's this good, this recent, and on the line. */
+    const val RIDE_GPS_ACCURACY = 30.0
+    const val RIDE_GPS_SECONDS = 10L
+    const val RIDE_GPS_OFF_LINE = 60.0
 
     // The wake-up alert before your stop.
     const val WAKE_LEAD_SECONDS = 90L
