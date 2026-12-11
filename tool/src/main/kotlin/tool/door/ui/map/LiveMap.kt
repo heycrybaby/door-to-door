@@ -528,7 +528,9 @@ private class ComposeMapCanvas(
             rotate(angle, Offset.Zero)
         }) {
             drawText(l, color = Color(halo), topLeft = topLeft, drawStyle = Stroke(width = size * 0.28f, join = StrokeJoin.Round))
-            drawText(l, color = Color(color), topLeft = topLeft)
+            // Fill has to be asked for: left out, Compose keeps the halo's thick outline on the
+            // same text, which made every name and pin number bold and blurry.
+            drawText(l, color = Color(color), topLeft = topLeft, drawStyle = Fill)
         }
     }
 }

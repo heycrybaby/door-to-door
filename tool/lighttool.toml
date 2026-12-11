@@ -1,8 +1,8 @@
 [tool]
 id = "io.github.heycrybaby.doortodoor"
 label = "Door to Door"
-versionCode = 16
-versionName = "0.3.8"
+versionCode = 17
+versionName = "0.3.9"
 permissions = [
     "android.permission.INTERNET",
     "android.permission.ACCESS_FINE_LOCATION",

@@ -218,7 +218,7 @@ to plan those with one tap.
 
 ## Status
 
-Version 0.3.8: Search this area on the Map screen. 0.3.7: Map searches show results right away, and taps pick the pin you meant. 0.3.6: Google trip maps turn with you, with upright street names. 0.3.5: the ride follows the train you actually get on, and on the NYC subway the map
+Version 0.3.9: crisp map text and pin numbers. 0.3.8: Search this area on the Map screen. 0.3.7: Map searches show results right away, and taps pick the pin you meant. 0.3.6: Google trip maps turn with you, with upright street names. 0.3.5: the ride follows the train you actually get on, and on the NYC subway the map
 follows that train from the MTA's own live feed. 0.3.4: Color accents, a Map screen to browse and search places, tap one for details and go; the walking map leans back on Google trips too, tuned for GPS that updates every few seconds, faster first location, a walking map that leans back like a navigation view, a smoother position pointer, direction from your movement and "turn around" warnings, on top of 0.2.0's Google option. Everything has been type-checked against the SDK, Compose
 and Ktor signatures, the routing, guidance, map, tile and Google parsing code is unit-tested (74
 tests, including every vector-tile test case from mapbox/mvt-fixtures and Google responses shaped
