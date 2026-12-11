@@ -82,6 +82,8 @@ object Osm {
      */
     fun kindValues(query: String): Set<String>? = kindFor(query)?.values
 
+    private const val SEARCH_OUT = 300
+
     /** Places matching [query] (a kind like "coffee", or part of a name) within [radius] meters, nearest first. */
     suspend fun search(query: String, center: LatLon, radius: Int = 1500, limit: Int = 30): List<PlaceInfo> {
         val q = query.trim().lowercase(Locale.US)
@@ -94,7 +96,9 @@ object Osm {
             if (safe.isEmpty()) return emptyList()
             """nwr$around["name"~"$safe",i];nwr$around["cuisine"~"$safe",i][name];"""
         }
-        val places = run("[out:json][timeout:20];($body);out center tags 80;")
+        // Overpass can't sort by distance and hands back the first few it finds, not the nearest,
+        // so ask for plenty and pick the nearest here.
+        val places = run("[out:json][timeout:20];($body);out center tags $SEARCH_OUT;")
         return places.sortedBy { Geo.distance(it.pos, center) }.take(limit)
     }
 

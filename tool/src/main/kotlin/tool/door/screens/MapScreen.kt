@@ -2,7 +2,10 @@ package tool.door.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -55,6 +58,7 @@ import tool.door.map.Marker
 import tool.door.map.MarkerKind
 import tool.door.map.PlacedPoi
 import tool.door.map.WebMercator
+import tool.door.map.MapArea
 import tool.door.map.TilePlaces
 import tool.door.map.TileStore
 import tool.door.store.DoorStore
@@ -86,6 +90,10 @@ class MapViewModel : DoorViewModel<Back>() {
         val message: String? = null,
         /** Who the places came from, for the credit line. */
         val source: SourceKind = SourceKind.TRANSITOUS,
+        /** The results are for an area of the map you picked, not around you. */
+        val here: Boolean = false,
+        /** The map the results go with, to tell when you've moved far enough to search again. */
+        val searchedView: MapArea? = null,
     )
 
     private val _state = MutableStateFlow(UiState(source = Sources.chosenKind()))
@@ -119,41 +127,64 @@ class MapViewModel : DoorViewModel<Back>() {
         return LocationFeed.fix.value?.pos ?: cam?.let { LatLon(WebMercator.lat(it.y), WebMercator.lon(it.x)) }
     }
 
+    /** A search from the keyboard or a quick button: the map you're looking at if you've moved it, else around you. */
     fun search(text: String) {
+        run(text, here = if (!mapState.following) mapState.area() else null)
+    }
+
+    /** "Search this area": the last search again, over the map as it is now. */
+    fun searchHere() {
+        val area = mapState.area() ?: return
+        run(_state.value.query, here = area)
+    }
+
+    /** The map was moved by hand: remember what it showed, to tell when it's moved far enough to search again. */
+    fun handTookOver() {
+        val view = mapState.area() ?: return
+        _state.update { if (it.results != null && it.searchedView == null) it.copy(searchedView = view) else it }
+    }
+
+    private fun run(text: String, here: MapArea?) {
         val query = text.trim()
         if (query.isEmpty()) return
         job?.cancel()
         lookJob?.cancel()
         val source = Sources.chosenKind()
-        _state.value = UiState(query = query, searching = true, source = source)
+        _state.value = UiState(query = query, searching = true, source = source, here = here != null, searchedView = here)
         job = viewModelScope.launch {
-            val near = center() ?: LocationFeed.lastKnown()
+            val near = here?.center ?: center() ?: LocationFeed.lastKnown()
             if (near == null) {
                 _state.update { it.copy(searching = false, message = "Waiting for your location. Try again in a moment.") }
                 return@launch
             }
+            // Around you, a set distance; on a map you've moved, as far as the map reaches.
+            val reach = here?.radius?.coerceIn(MIN_AREA, MAX_AREA)
+            // Places just past the map's edge still count, so a place on the border isn't missed.
+            fun onMap(list: List<PlaceInfo>) = if (here == null) list else list.filter { here.contains(it.pos, pad = 0.1) }
             try {
                 if (source == SourceKind.GOOGLE) {
                     // OpenStreetMap is asked about the same words near the same spot, so phone
                     // numbers and hours can be matched up here on the phone. It's often slow, so
                     // Google's places show first and the numbers and hours follow.
-                    val osm = async { runCatching { Osm.search(query, near, radius = 2_000, limit = 80) }.getOrNull() }
-                    show(Google.browse(query, near), query, filling = true)
+                    val osmReach = maxOf(2_000.0, reach ?: 0.0).toInt()
+                    val osm = async { runCatching { Osm.search(query, near, radius = osmReach, limit = 80) }.getOrNull() }
+                    show(onMap(Google.browse(query, near, area = here)), query, filling = true, here = here)
                     val extra = osm.await()
                     fill { list -> if (extra == null) list else list.map { Osm.extras(it, extra) } }
                 } else {
                     // The map's own places answer at once; OpenStreetMap's place search then adds
                     // addresses, phone numbers and hours, and places a little farther out.
-                    val osm = async { runCatching { Osm.search(query, near, limit = RESULTS) } }
+                    val osm = async { runCatching { Osm.search(query, near, radius = (reach ?: AROUND_YOU).toInt(), limit = RESULTS) } }
+                    val tileReach = minOf(reach ?: DoorConfig.TILE_SEARCH_RADIUS, DoorConfig.TILE_SEARCH_MAX_RADIUS)
                     val local = runCatching {
-                        val tiles = TileStore.gather(TilePlaces.keysAround(near, DoorConfig.TILE_SEARCH_RADIUS), DoorConfig.TILE_SEARCH_WAIT_MS)
-                        withContext(Dispatchers.Default) { TilePlaces.find(query, near, DoorConfig.TILE_SEARCH_RADIUS, tiles, RESULTS) }
+                        val tiles = TileStore.gather(TilePlaces.keysAround(near, tileReach), DoorConfig.TILE_SEARCH_WAIT_MS)
+                        withContext(Dispatchers.Default) { onMap(TilePlaces.find(query, near, tileReach, tiles, RESULTS)) }
                     }.getOrDefault(emptyList())
-                    if (local.isNotEmpty()) show(local, query, filling = true)
+                    if (local.isNotEmpty()) show(local, query, filling = true, here = here)
                     val found = osm.await()
                     when {
-                        local.isEmpty() -> show(found.getOrThrow(), query, filling = false)
-                        else -> fill { list -> found.getOrNull()?.let { Osm.merge(list, it, near, RESULTS) } ?: list }
+                        local.isEmpty() -> show(onMap(found.getOrThrow()), query, filling = false, here = here)
+                        else -> fill { list -> found.getOrNull()?.let { Osm.merge(list, onMap(it), near, RESULTS) } ?: list }
                     }
                 }
             } catch (e: CancellationException) {
@@ -164,14 +195,15 @@ class MapViewModel : DoorViewModel<Back>() {
         }
     }
 
-    private fun show(results: List<PlaceInfo>, query: String, filling: Boolean) {
-        mapState.following = true
+    private fun show(results: List<PlaceInfo>, query: String, filling: Boolean, here: MapArea?) {
+        // Around you, the map moves to show the results; on an area you picked, it stays put.
+        if (here == null) mapState.following = true
         _state.update {
             it.copy(
                 searching = false,
                 filling = filling && results.isNotEmpty(),
                 results = results,
-                message = if (results.isEmpty()) "Nothing found for “$query” nearby." else null,
+                message = if (results.isNotEmpty()) null else if (here != null) "Nothing found for “$query” in this area." else "Nothing found for “$query” nearby.",
             )
         }
     }
@@ -257,7 +289,8 @@ class MapViewModel : DoorViewModel<Back>() {
 
     fun closePlace() {
         photoJob?.cancel()
-        mapState.following = true
+        // Around you, back to all the results and you; on an area you picked, the map stays put.
+        mapState.following = !_state.value.here
         _state.update { it.copy(selected = null, photo = null, photoLoading = false) }
     }
 
@@ -269,6 +302,13 @@ class MapViewModel : DoorViewModel<Back>() {
 
     private companion object {
         const val RESULTS = 30
+
+        /** How far a search around you reaches (meters). */
+        const val AROUND_YOU = 1_500.0
+
+        /** "Search this area" reaches at least this far, even zoomed all the way in, and at most this far. */
+        const val MIN_AREA = 200.0
+        const val MAX_AREA = 5_000.0
 
         /** The same place, before and after its phone number and hours were filled in. */
         fun same(a: PlaceInfo, b: PlaceInfo) = a.name == b.name && a.pos == b.pos && a.source == b.source
@@ -332,12 +372,27 @@ class MapScreen(activity: SealedLightActivity) : DoorScreen<Back, MapViewModel>(
         }
         val target = when {
             selected != null -> MapTarget(center = selected.pos)
+            // Results for an area you picked leave the map where you put it; following again
+            // (the crosshair) goes back to you.
+            state.here -> MapTarget(center = you ?: fallback ?: results.firstOrNull()?.pos ?: LatLon(40.7128, -74.0060))
             results.isNotEmpty() && you != null -> MapTarget(center = you, fit = results.take(10).map { it.pos } + you)
             results.isNotEmpty() -> MapTarget(center = results.first().pos, fit = results.take(10).map { it.pos })
             else -> MapTarget(center = you ?: fallback ?: LatLon(40.7128, -74.0060))
         }
         val onTap = remember { { pos: LatLon, poi: PlacedPoi? -> viewModel.tap(pos, poi) } }
         val onPinTap = remember { { i: Int -> viewModel.pick(i) } }
+        val mapState = viewModel.mapState
+        val following = mapState.following
+        LaunchedEffect(following) { if (!following) viewModel.handTookOver() }
+        // Offer "Search this area" once the map has moved well away from what the results cover.
+        val searchedView = state.searchedView
+        val moved by remember(searchedView) {
+            derivedStateOf {
+                val view = mapState.area()
+                !mapState.following && view != null && searchedView != null && view.differsFrom(searchedView)
+            }
+        }
+        val offerHere = moved && state.results != null && selected == null && !state.searching && !state.looking
         val listScroll = rememberScrollState()
         if (results.isNotEmpty() && selected == null) WheelScroll(viewModel.wheel, listScroll)
 
@@ -367,18 +422,34 @@ class MapScreen(activity: SealedLightActivity) : DoorScreen<Back, MapViewModel>(
                     state.looking -> "Looking that up…"
                     else -> state.message
                 }
-                note?.let {
-                    LightText(
-                        text = it,
-                        variant = LightTextVariant.Fine,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(0.5f.gridUnitsAsDp())
-                            .background(LightThemeTokens.colors.background)
-                            .padding(horizontal = 0.4f.gridUnitsAsDp(), vertical = 0.2f.gridUnitsAsDp()),
-                    )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .padding(0.5f.gridUnitsAsDp()),
+                ) {
+                    note?.let {
+                        LightText(
+                            text = it,
+                            variant = LightTextVariant.Fine,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .background(LightThemeTokens.colors.background)
+                                .padding(horizontal = 0.4f.gridUnitsAsDp(), vertical = 0.2f.gridUnitsAsDp()),
+                        )
+                    }
+                    if (offerHere) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(top = 0.3f.gridUnitsAsDp()), contentAlignment = Alignment.Center) {
+                            TextAction(
+                                label = "Search this area",
+                                onClick = { viewModel.searchHere() },
+                                modifier = Modifier
+                                    .background(LightThemeTokens.colors.background)
+                                    .padding(horizontal = 0.8f.gridUnitsAsDp()),
+                            )
+                        }
+                    }
                 }
             }
             when {

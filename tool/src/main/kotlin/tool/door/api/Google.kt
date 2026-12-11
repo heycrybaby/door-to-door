@@ -22,6 +22,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import tool.door.DoorConfig
 import tool.door.geo.Geo
+import tool.door.map.MapArea
 import tool.door.store.DoorStore
 import tool.door.store.Quota
 
@@ -105,19 +106,29 @@ object Google : RouteSource {
     }
 
     /** Places for the Map screen, like "coffee" near [near]. One place search. */
-    suspend fun browse(query: String, near: LatLon, limit: Int = 20): List<PlaceInfo> {
+    suspend fun browse(query: String, near: LatLon, limit: Int = 20, area: MapArea? = null): List<PlaceInfo> {
         val key = key()
         takeSearch()
         val body = buildJsonObject {
             put("textQuery", query)
             put("pageSize", limit.coerceIn(1, 20))
             put("languageCode", "en")
-            put("locationBias", buildJsonObject {
-                put("circle", buildJsonObject {
-                    put("center", point(near))
-                    put("radius", 2_000.0)
+            if (area != null) {
+                // "Search this area": only places inside the map you're looking at.
+                put("locationRestriction", buildJsonObject {
+                    put("rectangle", buildJsonObject {
+                        put("low", point(LatLon(area.south, area.west)))
+                        put("high", point(LatLon(area.north, area.east)))
+                    })
                 })
-            })
+            } else {
+                put("locationBias", buildJsonObject {
+                    put("circle", buildJsonObject {
+                        put("center", point(near))
+                        put("radius", 2_000.0)
+                    })
+                })
+            }
         }
         val response = post(SEARCH_URL, key, BROWSE_FIELDS, body)
         return GoogleParse.placeInfos(parseJsonObject(response) ?: throw RouteException(RouteException.Kind.Server, "search"))

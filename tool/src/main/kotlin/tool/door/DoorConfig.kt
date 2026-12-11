@@ -3,7 +3,7 @@ package tool.door
 /** Every tunable number in one place. Distances are meters, times are seconds unless named otherwise. */
 object DoorConfig {
     const val APP_NAME = "DoorToDoor"
-    const val VERSION = "0.3.7"
+    const val VERSION = "0.3.8"
 
     /**
      * Where the people running Transitous and the OSM US map tiles can reach whoever runs this copy.
@@ -102,6 +102,9 @@ object DoorConfig {
 
     /** Searches first look through the map's own places this far around (meters), for instant results. */
     const val TILE_SEARCH_RADIUS = 800.0
+
+    /** A search over a wide map looks through the map's own places only this far from its middle. */
+    const val TILE_SEARCH_MAX_RADIUS = 1_200.0
 
     /** How long a search waits for the map tiles under it before showing what it has. */
     const val TILE_SEARCH_WAIT_MS = 2_500L

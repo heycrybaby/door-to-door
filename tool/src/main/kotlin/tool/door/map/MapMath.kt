@@ -12,6 +12,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sinh
 import tool.door.api.LatLon
+import tool.door.geo.Geo
 
 /** Web Mercator in "world" units: the whole map is 0 until 1 on both axes, y pointing down. */
 object WebMercator {
@@ -55,6 +56,33 @@ data class Viewport(val width: Float, val height: Float, val anchorX: Float, val
 /** How one tile's own coordinates map to the screen: anchor, rotate, then [tx],[ty] and [scale]. */
 data class TileTransform(val tx: Float, val ty: Float, val scale: Float)
 
+/**
+ * What the map shows: its middle, how far it reaches from there to the farthest corner (meters),
+ * and the box around it.
+ */
+data class MapArea(
+    val center: LatLon,
+    val radius: Double,
+    val south: Double,
+    val west: Double,
+    val north: Double,
+    val east: Double,
+) {
+    /** Whether [p] is on this map, or within [pad] (a share of the map's size) of its edges. */
+    fun contains(p: LatLon, pad: Double = 0.0): Boolean {
+        val dLat = (north - south) * pad
+        val dLon = (east - west) * pad
+        return p.lat in (south - dLat)..(north + dLat) && p.lon in (west - dLon)..(east + dLon)
+    }
+
+    /**
+     * Whether this map shows a noticeably different area from [other]: moved by a quarter of its
+     * reach, or zoomed in or out by about half a step.
+     */
+    fun differsFrom(other: MapArea): Boolean =
+        Geo.distance(center, other.center) > 0.25 * radius || radius / other.radius !in 0.7..1.45
+}
+
 data class TileKey(val z: Int, val x: Int, val y: Int) {
     override fun toString() = "$z/$x/$y"
 }
@@ -88,6 +116,24 @@ object MapMath {
             }
         }
         return best
+    }
+
+    /** The area [cam] shows on a screen of [vp]. */
+    fun area(cam: Camera, vp: Viewport): MapArea {
+        fun at(sx: Float, sy: Float): LatLon {
+            val (wx, wy) = toWorld(cam, vp, sx, sy)
+            return LatLon(WebMercator.lat(wy), WebMercator.lon(wx))
+        }
+        val center = at(vp.width / 2, vp.height / 2)
+        val corners = listOf(at(0f, 0f), at(vp.width, 0f), at(0f, vp.height), at(vp.width, vp.height))
+        return MapArea(
+            center = center,
+            radius = corners.maxOf { Geo.distance(center, it) },
+            south = corners.minOf { it.lat },
+            west = corners.minOf { it.lon },
+            north = corners.maxOf { it.lat },
+            east = corners.maxOf { it.lon },
+        )
     }
 
     /** The world point under a screen point. */

@@ -65,6 +65,7 @@ import tool.door.api.LatLon
 import tool.door.geo.Geo
 import tool.door.map.Camera
 import tool.door.map.MapCanvas
+import tool.door.map.MapArea
 import tool.door.map.MapMath
 import tool.door.map.MapPainter
 import tool.door.map.MapPalette
@@ -84,6 +85,16 @@ class MapState(initialZoom: Double = 17.0) {
     var following by mutableStateOf(true)
     var zoom by mutableStateOf(initialZoom)
     internal var camera by mutableStateOf<Camera?>(null)
+
+    /** The map's size on screen, once it's laid out. */
+    internal var viewport by mutableStateOf<Viewport?>(null)
+
+    /** The area the map shows right now. */
+    fun area(): MapArea? {
+        val cam = camera ?: return null
+        val vp = viewport ?: return null
+        return MapMath.area(cam, vp)
+    }
 
     /** Where your marker is drawn while following: it slides between GPS readings with the map. */
     internal var you by mutableStateOf<Marker?>(null)
@@ -146,6 +157,10 @@ fun LiveMap(
         targetValue = if (state.following) target.tilt else 0f,
         animationSpec = tween(durationMillis = 600),
     )
+
+    LaunchedEffect(size, target.anchorY) {
+        state.viewport = if (size == IntSize.Zero) null else Viewport(size.width.toFloat(), size.height.toFloat(), size.width / 2f, size.height * target.anchorY)
+    }
 
     val goalYou = markers.firstOrNull { it.kind == MarkerKind.YOU || it.kind == MarkerKind.YOU_ESTIMATED }
 

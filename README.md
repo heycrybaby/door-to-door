@@ -117,6 +117,11 @@ cache headers allow (up to 30 MB), and the live refresh below is skipped when ro
   name and distance. Only the spot you tapped, or the search words and area, go to OpenStreetMap;
   nothing from Google is sent there or stored. They're labeled as OpenStreetMap's. Google's results
   show as soon as Google answers; the phone numbers and hours appear when OpenStreetMap does.
+- **Search this area:** move or zoom the map and a SEARCH THIS AREA button shows over it; tap it to
+  run the same search over just what's on screen (Google is asked only for places inside the map;
+  OpenStreetMap as far as the map reaches, up to 5 km). A search typed, or a quick button tapped,
+  after you've moved the map also searches the map rather than around you. Results for an area stay
+  where you put the map; the crosshair takes you back to yourself.
 - **Picking a result:** a tap within about 44 dp of a numbered pin picks the nearest pin. While
   results are up, a tap on empty map does nothing, so a near-miss never opens a neighbor.
 
@@ -213,9 +218,9 @@ to plan those with one tap.
 
 ## Status
 
-Version 0.3.7: Map searches show results right away, and taps pick the pin you meant. 0.3.6: Google trip maps turn with you, with upright street names. 0.3.5: the ride follows the train you actually get on, and on the NYC subway the map
+Version 0.3.8: Search this area on the Map screen. 0.3.7: Map searches show results right away, and taps pick the pin you meant. 0.3.6: Google trip maps turn with you, with upright street names. 0.3.5: the ride follows the train you actually get on, and on the NYC subway the map
 follows that train from the MTA's own live feed. 0.3.4: Color accents, a Map screen to browse and search places, tap one for details and go; the walking map leans back on Google trips too, tuned for GPS that updates every few seconds, faster first location, a walking map that leans back like a navigation view, a smoother position pointer, direction from your movement and "turn around" warnings, on top of 0.2.0's Google option. Everything has been type-checked against the SDK, Compose
-and Ktor signatures, the routing, guidance, map, tile and Google parsing code is unit-tested (72
+and Ktor signatures, the routing, guidance, map, tile and Google parsing code is unit-tested (74
 tests, including every vector-tile test case from mapbox/mvt-fixtures and Google responses shaped
 as Google documents them), and it passes the SDK's build-time rules. It has not yet been built with
 Gradle or run on a Light Phone, and the Google code hasn't talked to Google yet, so expect a round of

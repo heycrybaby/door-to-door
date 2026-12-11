@@ -154,6 +154,32 @@ class MapSearchTest {
     }
 
     @Test
+    fun theAreaOnScreenIsWhatSearchThisAreaCovers() {
+        val cam = Camera(WebMercator.x(center.lon), WebMercator.y(center.lat), 16.5, bearing = 0.0, tileSize = 256.0 * 2.6)
+        val vp = Viewport(1080f, 1000f, 540f, 500f)
+        val area = MapMath.area(cam, vp)
+        assertTrue(Geo.distance(area.center, center) < 1.0)
+        // About half a meter a pixel here: a 1080 × 1000 px map reaches about 360 m to its corners.
+        assertTrue(area.radius in 300.0..420.0, "radius ${area.radius}")
+        assertTrue(area.contains(off(200.0, 200.0)))
+        assertTrue(!area.contains(off(400.0, 0.0)))
+        assertTrue(area.contains(off(270.0, 0.0), pad = 0.1))
+        assertTrue(area.south < center.lat && center.lat < area.north && area.west < center.lon && center.lon < area.east)
+    }
+
+    @Test
+    fun searchThisAreaShowsOnlyOnceTheMapHasMovedEnough() {
+        val vp = Viewport(1080f, 1000f, 540f, 500f)
+        fun at(p: LatLon, zoom: Double) = MapMath.area(Camera(WebMercator.x(p.lon), WebMercator.y(p.lat), zoom, 0.0, 256.0 * 2.6), vp)
+        val searched = at(center, 16.5)
+        assertTrue(!at(off(30.0, 30.0), 16.5).differsFrom(searched), "A nudge isn't a new area")
+        assertTrue(at(off(300.0, 0.0), 16.5).differsFrom(searched), "Panned a few blocks")
+        assertTrue(at(center, 17.5).differsFrom(searched), "Zoomed in a step")
+        assertTrue(at(center, 15.5).differsFrom(searched), "Zoomed out a step")
+        assertTrue(!at(center, 16.7).differsFrom(searched), "A tiny pinch isn't")
+    }
+
+    @Test
     fun kindsAreTheSameForBothSearches() {
         assertEquals(setOf("restaurant", "fast_food", "food_court"), Osm.kindValues("Restaurants"))
         assertEquals(setOf("cafe"), Osm.kindValues("coffee"))
