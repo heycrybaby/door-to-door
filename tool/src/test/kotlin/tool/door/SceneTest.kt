@@ -57,10 +57,14 @@ class SceneTest {
 
     @Test
     fun withoutGpsTheWalkerIsDrawnWhereTheyShouldBe() {
-        val scene = TripScene.build(state(Progress(), t(60), null), engine, northUp = false, lastBearing = 0.0)
+        val scene = TripScene.build(state(Progress(leftAt = t(0)), t(60), null), engine, northUp = false, lastBearing = 0.0)
         val you = scene.markers.single { it.kind == MarkerKind.YOU_ESTIMATED }
         // A quarter of the way through a 4 minute, 300 m walk: 75 m up Wyckoff.
         near(Geo.distance(TestTrips.home, you.pos), 75.0, 3.0, "estimated position")
+        // Not seen leaving yet: still at the start, however long it's been.
+        val waiting = TripScene.build(state(Progress(), t(600), null), engine, northUp = false, lastBearing = 0.0)
+        val still = waiting.markers.single { it.kind == MarkerKind.YOU_ESTIMATED }
+        near(Geo.distance(TestTrips.home, still.pos), 0.0, 3.0, "waiting position")
     }
 
     @Test

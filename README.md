@@ -45,6 +45,12 @@ During a trip:
   fresh GPS fix on the line wins.
 - **Off the route or late** for a connection, it plans again from where you are (at most every 90
   seconds). REROUTE does it on demand; on the platform it's MISSED, which plans from that stop.
+- **Setting off**: the trip waits for you to leave. It moves on once GPS sees you clearly away from
+  the start (two positions in a row, so GPS wandering indoors doesn't count) or reaching your stop.
+  Until then, a trip you start and don't take stays on its first walk instead of ending in "You've
+  arrived". With no GPS to see you go, ON MY WAY tells it you've left, and the timetable runs from
+  then: leave late, and the ride becomes the next train. If the first sign of you is far along the
+  route (you went with the screen off), it catches up with the plan.
 - **The wake-up alert** goes off about 90 seconds before your stop. LightOS wakes the screen and
   brings the trip forward, so you can put the phone away on the train. It's scheduled as soon as
   the trip starts, so it works even if the screen goes off on the walk to the station.
@@ -209,6 +215,8 @@ to plan those with one tap.
   an estimate from live times. With no signal at all, neither updates, and the map says so.
 - The tool can't see whether you got on a train: it assumes the first one after you reach the
   platform. NOT ON IT and ON IT correct it.
+- Indoors with no GPS, it can't tell sitting still from setting off, so it waits on the first walk
+  until it sees you go or you tap ON MY WAY.
 - Transitous is run by volunteers, without uptime guarantees. If it's down, the tool can't plan.
 - 60 route searches a day (including automatic reroutes), out of courtesy to Transitous.
 - Map tiles stop at zoom 14 and are scaled up closer in, so very small paths may be missing.
@@ -218,7 +226,7 @@ to plan those with one tap.
 
 ## Status
 
-Version 0.3.9: crisp map text and pin numbers. 0.3.8: Search this area on the Map screen. 0.3.7: Map searches show results right away, and taps pick the pin you meant. 0.3.6: Google trip maps turn with you, with upright street names. 0.3.5: the ride follows the train you actually get on, and on the NYC subway the map
+Version 0.3.10: a trip you start but don't take waits for you instead of saying you've arrived, with ON MY WAY for when GPS can't see you leave. 0.3.9: crisp map text and pin numbers. 0.3.8: Search this area on the Map screen. 0.3.7: Map searches show results right away, and taps pick the pin you meant. 0.3.6: Google trip maps turn with you, with upright street names. 0.3.5: the ride follows the train you actually get on, and on the NYC subway the map
 follows that train from the MTA's own live feed. 0.3.4: Color accents, a Map screen to browse and search places, tap one for details and go; the walking map leans back on Google trips too, tuned for GPS that updates every few seconds, faster first location, a walking map that leans back like a navigation view, a smoother position pointer, direction from your movement and "turn around" warnings, on top of 0.2.0's Google option. Everything has been type-checked against the SDK, Compose
 and Ktor signatures, the routing, guidance, map, tile and Google parsing code is unit-tested (74
 tests, including every vector-tile test case from mapbox/mvt-fixtures and Google responses shaped

@@ -212,6 +212,8 @@ object TripSession {
             train = s.train.takeIf { progress.legIndex == s.progress.legIndex },
         )
         _state.value = next
+        // Seen leaving: keep that through a restart, or the trip would wait for a sign again.
+        if (progress.leftAt != s.progress.leftAt && progress.legIndex == s.progress.legIndex) persist()
         if (progress.legIndex != s.progress.legIndex) {
             persist()
             scope.launch { refreshLive() }
@@ -343,6 +345,20 @@ object TripSession {
     /** "I missed it": plan again from the stop the rider is waiting at. */
     fun missedIt() = reroute("Finding the next way there…")
 
+    /** ON MY WAY: the tool couldn't see the rider leave, so the timetable runs from now. */
+    fun onMyWay() {
+        val s = _state.value ?: return
+        if (s.progress.leftAt != null) return
+        val now = Instant.now()
+        _state.value = s.copy(
+            progress = s.progress.copy(leftAt = now),
+            notice = "OK, going by the timetable from now.",
+            noticeAt = now,
+        )
+        persist()
+        step(null)
+    }
+
     /** Plans again from wherever the rider is now, keeping the destination. */
     fun reroute(reason: String = "Finding a new route…") {
         val s = _state.value ?: return
@@ -385,7 +401,11 @@ object TripSession {
                 )
                 if (gen != generation) return@launch
                 val best = best(result) ?: throw RouteException(RouteException.Kind.NoRoute)
-                install(best, s.destination, s.origin, atStart(best), s.startedAt)
+                // Already on the way: the new plan starts from here, now. Never seen leaving: it
+                // waits for a sign, like the plan it replaces.
+                val latest = _state.value?.progress ?: s.progress
+                val moving = engine?.waitingToLeave(latest) == false
+                install(best, s.destination, s.origin, atStart(best).copy(leftAt = Instant.now().takeIf { moving }), s.startedAt)
                 _state.value = _state.value?.copy(notice = "New route found.", noticeAt = Instant.now())
                 persist()
                 _cues.tryEmit(Cue.REROUTED)

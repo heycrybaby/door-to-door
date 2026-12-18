@@ -142,19 +142,94 @@ class EngineTest {
         val (_, again) = e.advance(p, t(345), far.copy(time = t(345)))
         assertTrue(again.isEmpty())
 
-        // Close to the station after departure: assume they made it.
+        // At the station after departure: assume they made it.
         val near = fix(40.70181, -73.9489, 340)
         assertEquals(1, e.advance(Progress(), t(340), near).first.legIndex)
 
-        // No GPS at all: the clock moves the trip along.
-        assertEquals(0, e.advance(Progress(), t(200), null).first.legIndex)
-        assertEquals(1, e.advance(Progress(), t(250), null).first.legIndex)
-        assertEquals(2, e.advance(Progress(), t(800), null).first.legIndex)
-        val (end, endEvents) = e.advance(Progress(), t(961), null)
+        // Once seen leaving, no GPS at all: the clock moves the trip along.
+        val left = Progress(leftAt = t(0))
+        assertEquals(0, e.advance(left, t(200), null).first.legIndex)
+        assertEquals(1, e.advance(left, t(250), null).first.legIndex)
+        assertEquals(2, e.advance(left, t(800), null).first.legIndex)
+        val (end, endEvents) = e.advance(left, t(961), null)
         assertEquals(3, end.legIndex)
         assertTrue(endEvents.last() == TripEvent.Arrived)
         // A stale fix is ignored rather than trusted.
         assertNull(e.usable(fix(40.7, -73.95, 0), t(100)))
+    }
+
+    @Test
+    fun aTripStartedButNeverTakenWaitsAtTheStart() {
+        val e = Engine(TestTrips.itinerary())
+        // No GPS indoors, long after the plan's arrival: still at the start, no "arrived".
+        val (p, ev) = e.advance(Progress(), t(961), null)
+        assertEquals(0, p.legIndex)
+        assertTrue(ev.isEmpty())
+        val w = Views.walk(e, p, t(961), null, "BAM")!!
+        assertTrue(w.waiting && w.overdue)
+        assertEquals(0.0, w.along)
+        assertEquals(300L, w.connection!!.departs.epochSecond - TestTrips.T0.epochSecond)
+
+        // Rough fixes wandering around home, or one wild jump down the block: still not gone.
+        var q = Progress()
+        for ((k, at) in listOf(900L, 902L, 904L).withIndex()) {
+            q = e.advance(q, t(at), fix(40.7004 + k * 0.0002, -73.9502, at, accuracy = 80.0)).first
+        }
+        q = e.advance(q, t(906), fix(40.7022, -73.9500, 906, accuracy = 20.0)).first
+        q = e.advance(q, t(908), fix(40.7001, -73.9500, 908, accuracy = 20.0)).first
+        assertEquals(0, q.legIndex)
+        assertNull(q.leftAt)
+
+        // Within a block of the station, the train gone: that isn't making it to the stop until
+        // the rider's been seen leaving, since home may be that close to it.
+        val homeSide = fix(40.70108, -73.9500, 340)
+        val (stay, missed) = e.advance(Progress(), t(340), homeSide)
+        assertEquals(0, stay.legIndex)
+        assertEquals(listOf<TripEvent>(TripEvent.MissedConnection(1)), missed)
+        assertEquals(1, e.advance(Progress(leftAt = t(0)), t(340), homeSide).first.legIndex)
+        // A fix too rough to judge doesn't undo the first sighting away from home.
+        var r = e.advance(Progress(), t(150), fix(40.70225, -73.9500, 150, accuracy = 60.0)).first
+        r = e.advance(r, t(152), fix(40.7001, -73.9500, 152, accuracy = 400.0)).first
+        r = e.advance(r, t(154), fix(40.70226, -73.9500, 154, accuracy = 60.0)).first
+        assertNotNull(r.leftAt)
+    }
+
+    @Test
+    fun leavingIsSeenAndALateStartMeansTheNextTrain() {
+        val e = Engine(TestTrips.itinerary())
+        // Two rough fixes in a row up Wyckoff Ave: gone, and on time, so the clock takes over.
+        var p = e.advance(Progress(), t(150), fix(40.70225, -73.9500, 150, accuracy = 60.0)).first
+        assertNull(p.leftAt)
+        p = e.advance(p, t(155), fix(40.70226, -73.9500, 155, accuracy = 60.0)).first
+        assertNotNull(p.leftAt)
+        assertEquals(0L, e.lateStart(p))
+        assertEquals(1, e.advance(p, t(250), null).first.legIndex)
+
+        // ON MY WAY three minutes late: the walk runs three minutes late, misses the 6:05, and
+        // the ride becomes the next train instead of the one that left.
+        val late = Progress(leftAt = t(180))
+        assertEquals(0, e.advance(late, t(310), null).first.legIndex)
+        val (atStop, _) = e.advance(late, t(425), null)
+        assertEquals(1, atStop.legIndex)
+        assertEquals(t(420), atStop.readyAt)
+        assertEquals(Phase.WAIT, e.phase(atStop, t(425)))
+        val w = Views.walk(e, late, t(300), null, "BAM")!!
+        assertTrue(!w.waiting && !w.overdue)
+        near(w.along, 300.0 * 120 / 240, 1.0, "estimated along")
+    }
+
+    @Test
+    fun aRideTakenWithTheScreenOffCatchesUp() {
+        val e = Engine(TestTrips.itinerary())
+        // Never seen leaving, then the first fix in ages is at the far end of the ride.
+        val out = fix(TestTrips.exit.lat, TestTrips.exit.lon, 800)
+        val (p, ev) = e.advance(Progress(), t(800), out)
+        assertEquals(2, p.legIndex)
+        assertNotNull(p.leftAt)
+        assertEquals(listOf<TripEvent>(TripEvent.LegStarted(1), TripEvent.LegStarted(2)), ev)
+        // Off the walk but not far, before the plan has you past it: still guided on it.
+        val wrongWay = fix(40.6995, -73.9520, 100)
+        assertEquals(0, e.advance(Progress(), t(100), wrongWay).first.legIndex)
     }
 
     @Test

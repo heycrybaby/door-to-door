@@ -3,7 +3,7 @@ package tool.door
 /** Every tunable number in one place. Distances are meters, times are seconds unless named otherwise. */
 object DoorConfig {
     const val APP_NAME = "DoorToDoor"
-    const val VERSION = "0.3.9"
+    const val VERSION = "0.3.10"
 
     /**
      * Where the people running Transitous and the OSM US map tiles can reach whoever runs this copy.
@@ -60,6 +60,18 @@ object DoorConfig {
     /** GPS last seen this close to the station, then gone quiet: you've gone down into it. */
     const val STATION_ENTRY_RADIUS = 120.0
     const val STATION_ENTRY_QUIET_SECONDS = 20L
+    /** Before you've been seen leaving, that last fix must be this much nearer the station than the start. */
+    const val NEARER_THE_STATION = 30.0
+
+    // Telling a trip that's under way from one that was started and never taken.
+    /**
+     * Two positions in a row at least this good and this far from the start (and three times
+     * their error) mean you've set off. Indoors GPS can wander a block or so without you moving.
+     */
+    const val SET_OFF_ACCURACY = 100.0
+    const val SET_OFF_DISTANCE = 200.0
+    /** First sight of you this far off the walk you were on, once you should be past it: you went with the screen off. */
+    const val CATCH_UP_DISTANCE = 250.0
     /** With no departures known, the next train is guessed to come this long after the last. */
     const val NEXT_TRAIN_GUESS_SECONDS = 240L
     /** "Not on it" is offered this long after your train leaves; "On it" this long after one leaves. */

@@ -174,6 +174,7 @@ object DoorStore {
             put("destination", placeJson(trip.destination))
             trip.origin?.let { put("origin", placeJson(it)) }
             put("legIndex", trip.progress.legIndex)
+            trip.progress.leftAt?.let { put("leftAt", it.toEpochMilli()) }
             put("startedAt", trip.startedAt.toEpochMilli())
         })
     }
@@ -187,7 +188,10 @@ object DoorStore {
             itinerary = itinerary,
             destination = destination,
             origin = o.obj("origin")?.let(::place),
-            progress = Progress(legIndex = (o.int("legIndex") ?: 0).coerceIn(0, itinerary.legs.size)),
+            progress = Progress(
+                legIndex = (o.int("legIndex") ?: 0).coerceIn(0, itinerary.legs.size),
+                leftAt = o.long("leftAt")?.let(Instant::ofEpochMilli),
+            ),
             startedAt = Instant.ofEpochMilli(o.long("startedAt") ?: 0L),
         )
     }

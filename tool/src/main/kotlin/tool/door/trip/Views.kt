@@ -35,6 +35,13 @@ data class WalkView(
     val offRoute: Boolean,
     /** Meters walked along this leg, for drawing the route behind and ahead. */
     val along: Double,
+    /**
+     * No GPS, and nothing yet to show the rider has left the start: the timetable is on hold
+     * until something does, or they say so with ON MY WAY.
+     */
+    val waiting: Boolean = false,
+    /** The plan had the rider at the end of this walk by now. */
+    val overdue: Boolean = false,
 )
 
 data class WaitView(
@@ -69,19 +76,28 @@ data class RideView(
 
 /** Builds what each trip screen shows. Pure functions of the trip, the clock and GPS. */
 object Views {
-    /** Where along the current walk the rider is: by GPS when there is a fix, else by the clock. */
+    /**
+     * Where along the current walk the rider is: by GPS when there is a fix, else by the clock,
+     * counted from when they left. Not seen leaving yet, they're where GPS last had them.
+     */
     private fun alongNow(engine: Engine, progress: Progress, now: Instant, fix: Fix?): Double {
         val i = progress.legIndex
         val leg = engine.itinerary.legs[i]
         val route = engine.route(i)
-        return if (engine.usable(fix, now) != null) {
-            progress.walkAlong
-        } else {
-            val total = leg.seconds.toDouble().coerceAtLeast(1.0)
-            val f = (Duration.between(leg.start, now).seconds / total).coerceIn(0.0, 1.0)
-            f * route.length
+        return when {
+            engine.usable(fix, now) != null -> progress.walkAlong
+            engine.waitingToLeave(progress) -> progress.walkAlong
+            else -> {
+                val total = leg.seconds.toDouble().coerceAtLeast(1.0)
+                val f = (Duration.between(leg.start.plusSeconds(lateBy(engine, progress)), now).seconds / total).coerceIn(0.0, 1.0)
+                f * route.length
+            }
         }
     }
+
+    /** How much later than planned the current walk runs: only the walks before the first ride move. */
+    private fun lateBy(engine: Engine, progress: Progress): Long =
+        if (engine.opening(progress.legIndex)) engine.lateStart(progress) else 0L
 
     /** The maneuvers still ahead on the current walk, each with where along the route it happens. */
     private fun ahead(engine: Engine, progress: Progress, along: Double, destinationName: String): List<Pair<Maneuver, Double>> {
@@ -148,6 +164,8 @@ object Views {
             estimated = gps == null,
             offRoute = gps != null && progress.offRouteCount > 0 && !progress.onRoute,
             along = along,
+            waiting = gps == null && engine.waitingToLeave(progress),
+            overdue = !now.isBefore(leg.end.plusSeconds(lateBy(engine, progress))),
         )
     }
 

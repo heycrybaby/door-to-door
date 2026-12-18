@@ -331,10 +331,11 @@ class TripScreen(activity: SealedLightActivity) : DoorScreen<Unit, TripViewModel
                         else -> listOf(
                             end,
                             toggle,
-                            if (justDeparted) {
-                                barText("NOT ON IT") { TripSession.notOnIt() }
-                            } else {
-                                barText("REROUTE", enabled = !s.rerouting) { TripSession.reroute() }
+                            when {
+                                justDeparted -> barText("NOT ON IT") { TripSession.notOnIt() }
+                                // No GPS to see you go: say so, and the timetable runs from then.
+                                walk?.waiting == true -> barText("ON MY WAY") { TripSession.onMyWay() }
+                                else -> barText("REROUTE", enabled = !s.rerouting) { TripSession.reroute() }
                             },
                         )
                     },
@@ -377,10 +378,15 @@ class TripScreen(activity: SealedLightActivity) : DoorScreen<Unit, TripViewModel
         wakes: Boolean,
     ): String? {
         s.notice?.let { return it }
+        val waiting = walk?.waiting == true
         return when {
-            location == LocationFeed.Status.NO_PERMISSION -> "Location is off: following the timetable."
-            location == LocationFeed.Status.UNAVAILABLE -> "LightOS isn't sharing GPS with this tool: following the timetable."
+            location == LocationFeed.Status.NO_PERMISSION ->
+                if (waiting) "Location is off: tap ON MY WAY as you leave." else "Location is off: following the timetable."
+            location == LocationFeed.Status.UNAVAILABLE ->
+                if (waiting) "No GPS from LightOS: tap ON MY WAY as you leave." else "LightOS isn't sharing GPS with this tool: following the timetable."
             walk?.offRoute == true -> "Off the route."
+            // The plan had you at the stop by now, but nothing shows you've gone.
+            waiting && walk?.overdue == true -> "No sign you've left yet."
             walk?.estimated == true && location == LocationFeed.Status.SEARCHING -> "Looking for GPS…"
             s.liveTrouble -> "No connection: times may be out of date."
             // Riding: say it's safe to put the phone away.
@@ -496,6 +502,7 @@ class TripScreen(activity: SealedLightActivity) : DoorScreen<Unit, TripViewModel
                 if (c != null) {
                     // Round the spare time down and the shortfall up: better to hurry for nothing.
                     val catchIt = when {
+                        !c.departs.isAfter(s.now) -> "gone"
                         c.slackSeconds >= 60 -> "${c.slackSeconds / 60} min to spare"
                         c.slackSeconds >= 0 -> "just in time"
                         else -> "hurry, ${(-c.slackSeconds + 59) / 60} min short"
